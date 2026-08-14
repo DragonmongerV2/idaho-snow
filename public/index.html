@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Idaho Snow</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      text-align: center;
+      padding: 2rem 1rem 1rem;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+    header p {
+      margin: 0.5rem 0 0;
+      color: var(--muted);
+    }
+    .updated {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-bottom: 1.5rem;
+    }
+    .grid {
+      display: grid;
+      gap: 1rem;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 1rem 3rem;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+    .card {
+      background: var(--card);
+      border-radius: 1rem;
+      padding: 1.25rem;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.2);
+    }
+    .card h2 {
+      margin: 0 0 0.25rem;
+      font-size: 1.35rem;
+    }
+    .area {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 1rem;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+    }
+    .row:last-child { border-bottom: none; }
+    .label { color: var(--muted); font-size: 0.9rem; }
+    .value { font-weight: 600; }
+    .big {
+      font-size: 1.5rem;
+      font-weight: 700;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .snowfall {
+      display: flex;
+      gap: 1rem;
+      margin-top: 0.75rem;
+    }
+    .snowfall div {
+      flex: 1;
+      text-align: center;
+      background: rgba(56, 189, 248, 0.08);
+      border-radius: 0.5rem;
+      padding: 0.6rem 0.25rem;
+    }
+    .snowfall .label {
+      display: block;
+      font-size: 0.75rem;
+      margin-bottom: 0.25rem;
+    }
+    .snowfall .value {
+      display: block;
+      font-size: 1.15rem;
+    }
+    .error {
+      text-align: center;
+      color: #f87171;
+      padding: 2rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+      padding-bottom: 2rem;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Idaho Snow</h1>
+    <p>Dashboard for Bogus Basin, Brundage & Tamarack</p>
+  </header>
+  <div class="updated" id="updated">Loading snapshot…</div>
+  <main class="grid" id="grid"></main>
+  <footer id="footer"></footer>
+
+  <script>
+    function formatIn(value) {
+      if (value === null || value === undefined) return "—";
+      return `${value}"`;
+    }
+
+    function formatTemp(value) {
+      if (value === null || value === undefined) return "—";
+      return `${Math.round(value)}°F`;
+    }
+
+    function formatTime(value) {
+      if (!value) return "—";
+      const d = new Date(value);
+      return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    }
+
+    function renderCard(resort) {
+      return `
+        <article class="card">
+          <h2>${resort.name}</h2>
+          <div class="area">${resort.area} · ${resort.elevationFt.toLocaleString()} ft</div>
+          <div class="row">
+            <span class="label">Temperature</span>
+            <span class="value big">${formatTemp(resort.temperatureF)}</span>
+          </div>
+          <div class="row">
+            <span class="label">Chance of snow (24h)</span>
+            <span class="value">${resort.chanceOfSnowPct ?? "—"}%</span>
+          </div>
+          <div class="snowfall">
+            <div>
+              <span class="label">24h snow</span>
+              <span class="value">${formatIn(resort.snowfallIn.h24)}</span>
+            </div>
+            <div>
+              <span class="label">48h snow</span>
+              <span class="value">${formatIn(resort.snowfallIn.h48)}</span>
+            </div>
+            <div>
+              <span class="label">72h snow</span>
+              <span class="value">${formatIn(resort.snowfallIn.h72)}</span>
+            </div>
+          </div>
+          <div class="row">
+            <span class="label">Base depth</span>
+            <span class="value">${formatIn(resort.baseDepthIn)}</span>
+          </div>
+          <div class="row">
+            <span class="label">Snowpack (SWE)</span>
+            <span class="value">${formatIn(resort.snowpackSweIn)}</span>
+          </div>
+          <div class="row">
+            <span class="label">Sunrise / Sunset</span>
+            <span class="value">${formatTime(resort.sunrise)} / ${formatTime(resort.sunset)}</span>
+          </div>
+          <div class="row">
+            <span class="label">SNOTEL source</span>
+            <span class="value">${resort.snotel.name}</span>
+          </div>
+        </article>
+      `;
+    }
+
+    async function load() {
+      const grid = document.getElementById("grid");
+      const updated = document.getElementById("updated");
+      const footer = document.getElementById("footer");
+      try {
+        const res = await fetch("/api/snapshot");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        grid.innerHTML = data.resorts.map(renderCard).join("");
+        updated.textContent = `Updated ${new Date(data.updatedAt).toLocaleString()} (${data.timezone})`;
+        const links = data.sources.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.name}</a>`).join(" · ");
+        footer.innerHTML = `Data sources: ${links}`;
+      } catch (err) {
+        grid.innerHTML = `<div class="error">Unable to load snapshot: ${err.message}</div>`;
+        updated.textContent = "";
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>
