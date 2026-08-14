@@ -1,0 +1,11 @@
+name = "idaho-snow"
+main = "src/worker.js"
+compatibility_date = "2026-08-13"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Hourly tick; the worker only pulls data at 6:00 AM and 1:00 PM America/Denver.
+[triggers]
+crons = ["0 * * * *"]

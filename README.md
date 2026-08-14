@@ -1,0 +1,57 @@
+# Idaho Snow
+
+Public dashboard for **Bogus Basin**, **Brundage**, and **Tamarack**. It shows current temperature, chance of snow, 24/48/72-hour snowfall, base depth, snowpack, and sunrise/sunset.
+
+No weather API keys are required.
+
+## Data sources
+
+| Field | Source |
+| --- | --- |
+| Temperature, chance of snow, 24/48/72 hr snowfall, sunrise/sunset | [Open-Meteo](https://open-meteo.com/) (free, no key) |
+| Base depth | USDA SNOTEL snow depth (SNWD) |
+| Snowpack | USDA SNOTEL snow water equivalent (SWE) |
+
+Nearby SNOTEL stations:
+
+- Bogus Basin → Bogus Basin (978), 6,370 ft
+- Brundage → Brundage Reservoir (370), 6,280 ft
+- Tamarack → Long Valley (1016), 4,890 ft
+
+A Cloudflare Worker pulls both sources at **6:00 AM and 1:00 PM Mountain Time**, caches a snapshot, and serves this page. Visitors do not hit the weather APIs directly.
+
+## Run locally
+
+Python works without extra packages:
+
+```bash
+cd idaho-snow
+python preview.py
+```
+
+Open http://127.0.0.1:8787
+
+For Cloudflare, install [Node.js](https://nodejs.org/), then:
+
+```bash
+npm install
+npx wrangler login
+npm run dev
+```
+
+## Deploy to Cloudflare
+
+```bash
+npm run deploy
+```
+
+That publishes a Worker with the static page attached. After deploy, Cloudflare gives you a `*.workers.dev` URL. You can later attach a custom domain in the Cloudflare dashboard.
+
+Cron is already set. The worker wakes up every hour and only fetches new data when local Mountain Time is 6:00 AM or 1:00 PM, so daylight saving is handled.
+
+## Notes
+
+- August will show 0" snow and 0% chance of snow. That is expected.
+- Base depth is measured snow on the ground at the nearby SNOTEL site, not an official resort report.
+- Snowpack is SWE (water stored in the snow), which is the usual SNOTEL “snowpack” number.
+- Anthropic is not used in this baseline.
