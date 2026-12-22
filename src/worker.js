@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { loadTamarackReport } from "./tamarack.js";
 
 const RESORTS = [
   {
@@ -32,6 +33,7 @@ const RESORTS = [
 
 const TZ_NAME = "America/Denver";
 const SNAPSHOT_KEY = "latest";
+const TAMARACK_REPORT_KEY = "tamarack-report";
 const REFRESH_HOURS = [6, 13];
 const FAILURE_COOLDOWN_MS = 60_000;
 const LOCAL_CLOCK = new Intl.DateTimeFormat("en-US", {
@@ -213,7 +215,7 @@ async function buildSnapshot() {
         h48: roundNum(sumSnowInches(hourly, start, 48), 1),
         h72: roundNum(sumSnowInches(hourly, start, 72), 1),
       },
-      baseDepthIn: base,
+      baseDepthIn: resort.id === "tamarack" ? null : base,
       snowpackSweIn: pack.snowpackSweIn,
       sunrise: (daily.sunrise || [null])[0],
       sunset: (daily.sunset || [null])[0],
@@ -245,8 +247,24 @@ export class SnapshotStore extends DurableObject {
   }
 
   async #getOrRefresh() {
-    const saved = await this.ctx.storage.get(SNAPSHOT_KEY);
     const slot = refreshSlot(new Date());
+    const [snapshot, resortReport] = await Promise.all([
+      this.#getWeatherSnapshot(slot),
+      this.#getTamarackReport(slot),
+    ]);
+    if (!snapshot) return null;
+    return {
+      ...snapshot,
+      resorts: snapshot.resorts.map(resort => resort.id === "tamarack" ? {
+        ...resort,
+        baseDepthIn: null, // Older snapshots may still contain the valley depth.
+        resortReport,
+      } : resort),
+    };
+  }
+
+  async #getWeatherSnapshot(slot) {
+    const saved = await this.ctx.storage.get(SNAPSHOT_KEY);
     if (saved?.slot === slot) return saved.snapshot;
 
     if (Date.now() >= this.retryAfter) {
@@ -260,6 +278,15 @@ export class SnapshotStore extends DurableObject {
       }
     }
     return saved ? { ...saved.snapshot, stale: true } : null;
+  }
+
+  async #getTamarackReport(slot) {
+    const saved = await this.ctx.storage.get(TAMARACK_REPORT_KEY);
+    if (saved?.slot === slot) return saved.report;
+    // Cache attempts as well as successes so visitor traffic cannot hammer the resort site.
+    const report = await loadTamarackReport(saved?.report);
+    await this.ctx.storage.put(TAMARACK_REPORT_KEY, { slot, report });
+    return report;
   }
 }
 
