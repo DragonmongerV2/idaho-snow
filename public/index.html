@@ -142,25 +142,50 @@
       return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     }
 
-    function renderTamarackDepth(report) {
-      return `
-        <div class="row">
-          <span class="label">Summit base depth</span>
-          <span class="value">${formatIn(report?.summitDepthIn)}</span>
-        </div>
-        <div class="row">
-          <span class="label">Mid-mountain base depth</span>
-          <span class="value">${formatIn(report?.midDepthIn)}</span>
-        </div>
-        <p class="report-note">
-          <a href="https://tamarackidaho.com/the-mountain/snow-report">Tamarack Resort snow report</a>
-          ${report ? ` · ${report.stale ? "Stale · Last available report: " : "Reported: "}${report.reportedAt} MT` : " · Resort readings unavailable"}
-        </p>
-      `;
+    const resortDepths = {
+      "bogus-basin": {
+        url: "https://bogusbasin.org/your-mountain/conditions-webcams/#snow-totals-1",
+        source: "Bogus Basin snow totals",
+        rows: [["Summit snow depth", "summitDepthIn"]],
+      },
+      brundage: {
+        url: "https://brundage.com/on-the-mountain/snow-report/",
+        source: "Brundage snow report",
+        rows: [["Base area snow depth", "baseDepthIn"], ["Lakeview snow depth", "lakeviewDepthIn"], ["Summit snow depth", "summitDepthIn"]],
+      },
+      tamarack: {
+        url: "https://tamarackidaho.com/the-mountain/snow-report",
+        source: "Tamarack Resort snow report",
+        rows: [["Summit base depth", "summitDepthIn"], ["Mid-mountain base depth", "midDepthIn"]],
+      },
+    };
+
+    function reportNote(report) {
+      if (!report) return "Resort readings unavailable";
+      const stale = report.stale ? "Stale · " : "";
+      if (typeof report.reportedAt === "string" && /^[a-z0-9 :,]+$/i.test(report.reportedAt)) {
+        return stale + (report.stale ? "Last available report: " : "Reported: ") + report.reportedAt + " MT";
+      }
+      if (typeof report.checkedAt === "string" && Number.isFinite(Date.parse(report.checkedAt))) {
+        const checked = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Denver", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+        }).format(new Date(report.checkedAt));
+        return stale + "Last checked: " + checked;
+      }
+      return stale.trim();
+    }
+
+    function renderResortDepth({ id, resortReport: report }) {
+      const config = resortDepths[id];
+      if (!config) return "";
+      const rows = config.rows.map(([label, key]) => {
+        const value = report?.[key];
+        return `<div class="row"><span class="label">${label}</span><span class="value">${formatIn(Number.isFinite(value) ? value : null)}</span></div>`;
+      }).join("");
+      return `${rows}<p class="report-note"><a href="${config.url}">${config.source}</a> · ${reportNote(report)}</p>`;
     }
 
     function renderCard(resort) {
-      const isTamarack = resort.id === "tamarack";
       return `
         <article class="card">
           <h2>${resort.name}</h2>
@@ -175,25 +200,21 @@
           </div>
           <div class="snowfall">
             <div>
-              <span class="label">24h snow</span>
+              <span class="label">24h forecast snow</span>
               <span class="value">${formatIn(resort.snowfallIn.h24)}</span>
             </div>
             <div>
-              <span class="label">48h snow</span>
+              <span class="label">48h forecast snow</span>
               <span class="value">${formatIn(resort.snowfallIn.h48)}</span>
             </div>
             <div>
-              <span class="label">72h snow</span>
+              <span class="label">72h forecast snow</span>
               <span class="value">${formatIn(resort.snowfallIn.h72)}</span>
             </div>
           </div>
-          ${isTamarack ? renderTamarackDepth(resort.resortReport) : `
-            <div class="row">
-              <span class="label">Base depth</span>
-              <span class="value">${formatIn(resort.baseDepthIn)}</span>
-            </div>`}
+          ${renderResortDepth(resort)}
           <div class="row">
-            <span class="label">${isTamarack ? "Long Valley station SWE (SNOTEL)" : "Snowpack (SWE)"}</span>
+            <span class="label">${resort.snotel.name} station SWE (SNOTEL)</span>
             <span class="value">${formatIn(resort.snowpackSweIn)}</span>
           </div>
           <div class="row">

@@ -10,7 +10,8 @@ No weather API keys are required.
 | --- | --- |
 | Temperature, chance of snow, 24/48/72 hr snowfall, sunrise/sunset | [Open-Meteo](https://open-meteo.com/) (free, no key) |
 | Tamarack summit and mid-mountain base depth | [Tamarack Resort snow report](https://tamarackidaho.com/the-mountain/snow-report) |
-| Base depth at Bogus Basin and Brundage | Nearby USDA SNOTEL snow depth (SNWD) |
+| Bogus Basin summit snow depth | [Bogus Basin snow totals](https://bogusbasin.org/your-mountain/conditions-webcams/#snow-totals-1) |
+| Brundage base, Lakeview, and summit snow depths | [Brundage snow report](https://brundage.com/on-the-mountain/snow-report/) |
 | Snowpack | USDA SNOTEL snow water equivalent (SWE) |
 
 Nearby SNOTEL stations:
@@ -23,7 +24,7 @@ A Cloudflare Worker refreshes the snapshot at **6:00 AM and 1:00 PM Mountain Tim
 
 ## Run locally
 
-The lightweight Python preview works without extra packages but does not fetch Tamarack Resort depths. Use the Worker preview below to test that integration.
+The lightweight Python preview works without extra packages but does not fetch official resort depths. Use the Worker preview below to test that integration.
 
 ```bash
 cd idaho-snow
@@ -53,6 +54,6 @@ Cron is already set. The worker wakes up every hour and only fetches new data wh
 ## Notes
 
 - August will show 0" snow and 0% chance of snow. That is expected.
-- Tamarack’s resort report is fetched once per refresh slot and cached separately from the weather snapshot. If the fetch or parsing fails, the last successful report is labeled as such; if none exists, resort depths are unavailable. Long Valley SWE is a separate station reading, never a substitute for resort depth.
+- Each resort report is fetched once per refresh slot and cached separately. If a fetch or parse fails, the last successful report is labeled stale; if none exists, the resort depths are unavailable. Bogus Basin and Tamarack show their published update times. Brundage shows when Idaho Snow last checked successfully because its depth section does not publish an update time. SNOTEL SWE and forecast snowfall are separate from resort snow depths; neither is a substitute.
 - Snowpack is SWE (water stored in the snow), which is the usual SNOTEL “snowpack” number.
 - Anthropic is not used in this baseline.
