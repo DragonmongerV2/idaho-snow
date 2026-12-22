@@ -194,15 +194,21 @@
       const footer = document.getElementById("footer");
       try {
         const res = await fetch("/api/snapshot");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (res.status === 503) throw new Error("Weather data temporarily unavailable. Please try again shortly.");
+        if (!res.ok) throw new Error(`Unable to load snapshot (HTTP ${res.status}).`);
         const data = await res.json();
         grid.innerHTML = data.resorts.map(renderCard).join("");
-        updated.textContent = `Updated ${new Date(data.updatedAt).toLocaleString()} (${data.timezone})`;
+        const timestamp = new Date(data.updatedAt).toLocaleString(undefined, { timeZone: data.timezone });
+        updated.textContent = `${data.stale ? "Showing last available data. " : ""}Updated ${timestamp} (${data.timezone})`;
         const links = data.sources.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.name}</a>`).join(" · ");
         footer.innerHTML = `Data sources: ${links}`;
       } catch (err) {
-        grid.innerHTML = `<div class="error">Unable to load snapshot: ${err.message}</div>`;
+        const error = document.createElement("div");
+        error.className = "error";
+        error.textContent = err.message;
+        grid.replaceChildren(error);
         updated.textContent = "";
+        footer.textContent = "";
       }
     }
 
