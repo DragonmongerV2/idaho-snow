@@ -17,11 +17,17 @@ export async function parseTamarackReport(response) {
   if (!/^(?:0?[1-9]|[12]\d|3[01]) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} at (?:0?[1-9]|1[0-2]):[0-5]\d [AP]M$/i.test(reportedAt)) {
     throw new Error("Resort report update time missing or unrecognized");
   }
-  function depth(label) {
+  function reading(label, required = true) {
     const matches = rows.filter(row => row.label.trim() === label);
-    const value = matches.length === 1 && /^(\d{1,3}(?:\.\d)?)\s*(?:["”″]|&quot;|&#34;|&Prime;|in\.?)$/i.exec(matches[0].value.trim());
-    if (!value) throw new Error(`Missing or invalid ${label}`);
-    return Number(value[1]);
+    const value = matches.length === 1 && /^(\d{1,3}(?:\.\d+)?)\s*(?:["”″]|&quot;|&#34;|&#8243;|&Prime;|in\.?)$/i.exec(matches[0].value.trim());
+    if (!value && required) throw new Error(`Missing or invalid ${label}`);
+    return value ? Number(value[1]) : null;
   }
-  return { summitDepthIn: depth("Summit Base Depth"), midDepthIn: depth("Mid Base Depth"), reportedAt, stale: false };
+  return {
+    summitDepthIn: reading("Summit Base Depth"),
+    midDepthIn: reading("Mid Base Depth"),
+    snowfall24hIn: { summit: reading("24 HRS Summit", false), mid: reading("24 HRS Mid", false) },
+    reportedAt,
+    stale: false,
+  };
 }

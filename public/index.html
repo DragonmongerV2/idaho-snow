@@ -11,7 +11,6 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --accent-2: #818cf8;
     }
     * { box-sizing: border-box; }
     body {
@@ -46,7 +45,7 @@
       max-width: 1100px;
       margin: 0 auto;
       padding: 0 1rem 3rem;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
     }
     .card {
       background: var(--card);
@@ -63,7 +62,12 @@
       font-size: 0.9rem;
       margin-bottom: 1rem;
     }
+    .section { border-top: 1px solid rgba(148, 163, 184, 0.25); margin-top: 1rem; padding-top: 0.9rem; }
+    .section h3 { font-size: 1rem; margin: 0 0 0.35rem; }
+    .section h4 { color: var(--accent); font-size: 0.85rem; margin: 0.75rem 0 0; }
+    .report-note.stale { color: #fcd34d; }
     .row {
+      gap: 0.5rem;
       display: flex;
       justify-content: space-between;
       align-items: baseline;
@@ -73,17 +77,10 @@
     .row:last-child { border-bottom: none; }
     .label { color: var(--muted); font-size: 0.9rem; }
     .value { font-weight: 600; }
-    .big {
-      font-size: 1.5rem;
-      font-weight: 700;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
     .snowfall {
       display: flex;
-      gap: 1rem;
-      margin-top: 0.75rem;
+      gap: 0.4rem;
+      margin-top: 0.5rem;
     }
     .snowfall div {
       flex: 1;
@@ -127,12 +124,11 @@
 
   <script>
     function formatIn(value) {
-      if (value === null || value === undefined) return "—";
-      return `${value}"`;
+      return Number.isFinite(value) ? `${value}″` : "—";
     }
 
     function formatTemp(value) {
-      if (value === null || value === undefined) return "—";
+      if (!Number.isFinite(value)) return "—";
       return `${Math.round(value)}°F`;
     }
 
@@ -142,21 +138,24 @@
       return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     }
 
-    const resortDepths = {
+    const resortReports = {
       "bogus-basin": {
         url: "https://bogusbasin.org/your-mountain/conditions-webcams/#snow-totals-1",
         source: "Bogus Basin snow totals",
-        rows: [["Summit snow depth", "summitDepthIn"]],
+        depths: [["Summit", "summitDepthIn"]],
+        snowfall: [["Summit", "summit"]],
       },
       brundage: {
         url: "https://brundage.com/on-the-mountain/snow-report/",
         source: "Brundage snow report",
-        rows: [["Base area snow depth", "baseDepthIn"], ["Lakeview snow depth", "lakeviewDepthIn"], ["Summit snow depth", "summitDepthIn"]],
+        depths: [["Base", "baseDepthIn"], ["Lakeview", "lakeviewDepthIn"], ["Summit", "summitDepthIn"]],
+        snowfall: [["Base", "base"], ["Lakeview", "lakeview"]],
       },
       tamarack: {
         url: "https://tamarackidaho.com/the-mountain/snow-report",
         source: "Tamarack Resort snow report",
-        rows: [["Summit base depth", "summitDepthIn"], ["Mid-mountain base depth", "midDepthIn"]],
+        depths: [["Summit", "summitDepthIn"], ["Mid-mountain", "midDepthIn"]],
+        snowfall: [["Summit", "summit"], ["Mid-mountain", "mid"]],
       },
     };
 
@@ -175,56 +174,56 @@
       return stale.trim();
     }
 
-    function renderResortDepth({ id, resortReport: report }) {
-      const config = resortDepths[id];
-      if (!config) return "";
-      const rows = config.rows.map(([label, key]) => {
-        const value = report?.[key];
-        return `<div class="row"><span class="label">${label}</span><span class="value">${formatIn(Number.isFinite(value) ? value : null)}</span></div>`;
-      }).join("");
-      return `${rows}<p class="report-note"><a href="${config.url}">${config.source}</a> · ${reportNote(report)}</p>`;
+    function row(label, value) {
+      return `<div class="row"><span class="label">${label}</span><span class="value">${value}</span></div>`;
+    }
+
+    function renderResortReport({ id, resortReport: report }) {
+      const config = resortReports[id];
+      if (!config || !Object.hasOwn(resortReports, id)) return "";
+      const depths = config.depths.map(([label, key]) => row(label, formatIn(report?.[key]))).join("");
+      const snowfall = config.snowfall.map(([label, key]) => row(label, formatIn(report?.snowfall24hIn?.[key]))).join("");
+      return `
+        <section class="section">
+          <h3>Resort report</h3>
+          <h4>Snow depth</h4>
+          ${depths}
+          <h4>Reported snowfall · Last 24 hours</h4>
+          ${snowfall}
+          <p class="report-note${report?.stale ? " stale" : ""}"><a href="${config.url}">${config.source}</a> · ${reportNote(report)}</p>
+        </section>
+      `;
     }
 
     function renderCard(resort) {
+      const chance = resort.chanceOfSnowPct;
       return `
         <article class="card">
           <h2>${resort.name}</h2>
           <div class="area">${resort.area} · ${resort.elevationFt.toLocaleString()} ft</div>
-          <div class="row">
-            <span class="label">Temperature</span>
-            <span class="value big">${formatTemp(resort.temperatureF)}</span>
-          </div>
-          <div class="row">
-            <span class="label">Chance of snow (24h)</span>
-            <span class="value">${resort.chanceOfSnowPct ?? "—"}%</span>
-          </div>
-          <div class="snowfall">
-            <div>
-              <span class="label">24h forecast snow</span>
-              <span class="value">${formatIn(resort.snowfallIn.h24)}</span>
+          ${renderResortReport(resort)}
+          <section class="section">
+            <h3>Forecast snowfall</h3>
+            <div class="snowfall">
+              ${[24, 48, 72].map(hours => `
+                <div>
+                  <span class="label">Next ${hours} hours</span>
+                  <span class="value">${formatIn(resort.snowfallIn?.[`h${hours}`])}</span>
+                </div>
+              `).join("")}
             </div>
-            <div>
-              <span class="label">48h forecast snow</span>
-              <span class="value">${formatIn(resort.snowfallIn.h48)}</span>
-            </div>
-            <div>
-              <span class="label">72h forecast snow</span>
-              <span class="value">${formatIn(resort.snowfallIn.h72)}</span>
-            </div>
-          </div>
-          ${renderResortDepth(resort)}
-          <div class="row">
-            <span class="label">${resort.snotel.name} station SWE (SNOTEL)</span>
-            <span class="value">${formatIn(resort.snowpackSweIn)}</span>
-          </div>
-          <div class="row">
-            <span class="label">Sunrise / Sunset</span>
-            <span class="value">${formatTime(resort.sunrise)} / ${formatTime(resort.sunset)}</span>
-          </div>
-          <div class="row">
-            <span class="label">SNOTEL source</span>
-            <span class="value">${resort.snotel.name}</span>
-          </div>
+            ${row("Chance of snow · Next 24 hours", Number.isFinite(chance) ? `${chance}%` : "—")}
+          </section>
+          <section class="section">
+            <h3>Station snow water equivalent</h3>
+            ${row(`${resort.snotel.name} (SNOTEL)`, formatIn(resort.snowpackSweIn))}
+            <p class="report-note">Water in the snowpack, not snow depth.</p>
+          </section>
+          <section class="section">
+            <h3>Other conditions</h3>
+            ${row("Temperature", formatTemp(resort.temperatureF))}
+            ${row("Sunrise / Sunset", `${formatTime(resort.sunrise)} / ${formatTime(resort.sunset)}`)}
+          </section>
         </article>
       `;
     }
