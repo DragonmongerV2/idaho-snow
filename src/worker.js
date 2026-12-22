@@ -252,6 +252,7 @@ export class SnapshotStore extends DurableObject {
       resorts: snapshot.resorts.map(resort => ({
         ...resort,
         baseDepthIn: null, // Never surface nearby or modeled depth from older snapshots.
+        snowpackSweIn: resort.snowpackSweIn ?? null,
         resortReport: byResort[resort.id] ?? null,
       })),
     };

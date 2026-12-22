@@ -41,6 +41,16 @@ npx wrangler login
 npm run dev
 ```
 
+## Test refresh behavior
+
+With Node.js 22.22 or newer, run `npm ci` and `npm test`. The tests run the real Worker, HTML parsers, and local Durable Object storage with a fixed clock and simulated upstream responses. They need no Cloudflare account and do not contact the resorts or production.
+
+After a deploy, smoke-test in your browser:
+
+1. Open the dashboard and `/api/snapshot`. Expect usable forecast data and separate resort depth and station SWE fields. Unavailable values should show a dash; genuine zeros should show `0`.
+2. Check the three cards against their source links. Bogus Basin and Tamarack show the resort's published report time; Brundage shows the last successful check.
+3. Reopen `/api/snapshot` within the same refresh slot, then again after the next 6 AM or 1 PM Mountain Time refresh. Brundage's check time should stay stable within a slot and advance after a successful new fetch. A resort's published time may stay the same if the resort hasn't issued a new report. Run failure scenarios locally, not against production.
+
 ## Deploy to Cloudflare
 
 ```bash
