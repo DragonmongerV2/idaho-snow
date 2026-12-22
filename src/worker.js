@@ -1,3 +1,5 @@
+import { DurableObject } from "cloudflare:workers";
+
 const RESORTS = [
   {
     id: "bogus-basin",
@@ -29,7 +31,24 @@ const RESORTS = [
 ];
 
 const TZ_NAME = "America/Denver";
-const CACHE_KEY = "https://idaho-snow.internal/api/snapshot";
+const SNAPSHOT_KEY = "latest";
+const REFRESH_HOURS = [6, 13];
+const FAILURE_COOLDOWN_MS = 60_000;
+const LOCAL_CLOCK = new Intl.DateTimeFormat("en-US", {
+  timeZone: TZ_NAME, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", hourCycle: "h23",
+});
+
+function refreshSlot(date) {
+  const parts = Object.fromEntries(LOCAL_CLOCK.formatToParts(date).map(({ type, value }) => [type, value]));
+  const hour = Number(parts.hour);
+  if (hour < REFRESH_HOURS[0]) {
+    // Before 6 AM, eight hours back is in the previous day's afternoon/evening slot.
+    return refreshSlot(new Date(date.getTime() - 8 * 3_600_000));
+  }
+  const slot = hour < REFRESH_HOURS[1] ? REFRESH_HOURS[0] : REFRESH_HOURS[1];
+  return `${parts.year}-${parts.month}-${parts.day}/${slot}`;
+}
 const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
 
 function mountainDate(offsetDays = 0) {
@@ -54,14 +73,23 @@ function mountainHour() {
   return parseInt(fmt.formatToParts(new Date()).find((p) => p.type === "hour").value, 10);
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": "idaho-snow" },
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} from ${url}: ${await res.text()}`);
+async function fetchJson(url, { retry525 = false } = {}) {
+  const host = new URL(url).hostname;
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "idaho-snow" },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.ok) return res.json();
+
+    const upstreamRay = res.headers.get("CF-Ray");
+    console.warn("Weather upstream request failed", { host, status: res.status, upstreamRay, attempt });
+    await res.body?.cancel().catch(() => {});
+    if (res.status !== 525 || !retry525 || attempt !== 1) {
+      throw new Error(`HTTP ${res.status} from ${host}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
-  return res.json();
 }
 
 function latestNumber(row, code) {
@@ -134,8 +162,11 @@ async function buildSnapshot() {
   });
 
   const weatherUrl = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
-  let forecasts = await fetchJson(weatherUrl);
-  if (!Array.isArray(forecasts)) forecasts = [forecasts];
+  const forecasts = await fetchJson(weatherUrl, { retry525: true });
+  if (!Array.isArray(forecasts) || forecasts.length !== RESORTS.length ||
+      forecasts.some(forecast => !forecast?.current?.time || !forecast?.hourly?.time?.length)) {
+    throw new Error("Open-Meteo returned an incomplete forecast");
+  }
 
   const triplets = RESORTS.map((r) => r.snotel.triplet).join(",");
   const snowUrl =
@@ -202,27 +233,38 @@ async function buildSnapshot() {
   };
 }
 
-async function getCachedSnapshot() {
-  try {
-    const cached = await caches.default.match(CACHE_KEY);
-    if (cached) return cached.json();
-  } catch (err) {
-    console.error("Cache read failed:", err);
+export class SnapshotStore extends DurableObject {
+  pending = null;
+  retryAfter = 0;
+
+  getSnapshot() {
+    if (!this.pending) {
+      this.pending = this.#getOrRefresh().finally(() => { this.pending = null; });
+    }
+    return this.pending;
   }
-  return null;
+
+  async #getOrRefresh() {
+    const saved = await this.ctx.storage.get(SNAPSHOT_KEY);
+    const slot = refreshSlot(new Date());
+    if (saved?.slot === slot) return saved.snapshot;
+
+    if (Date.now() >= this.retryAfter) {
+      try {
+        const snapshot = await buildSnapshot();
+        await this.ctx.storage.put(SNAPSHOT_KEY, { slot, snapshot });
+        return snapshot;
+      } catch (err) {
+        this.retryAfter = Date.now() + FAILURE_COOLDOWN_MS;
+        console.error("Snapshot refresh failed:", err);
+      }
+    }
+    return saved ? { ...saved.snapshot, stale: true } : null;
+  }
 }
 
-async function putCachedSnapshot(snapshot) {
-  try {
-    await caches.default.put(
-      CACHE_KEY,
-      new Response(JSON.stringify(snapshot), {
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-      })
-    );
-  } catch (err) {
-    console.error("Cache write failed:", err);
-  }
+function snapshotStore(env) {
+  return env.SNAPSHOTS.getByName("idaho-snow");
 }
 
 function jsonResponse(data, status = 200) {
@@ -236,19 +278,22 @@ function jsonResponse(data, status = 200) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/snapshot") {
-      let snapshot = await getCachedSnapshot();
-      if (!snapshot) snapshot = await buildSnapshot();
-      return jsonResponse(snapshot);
+      try {
+        const snapshot = await snapshotStore(env).getSnapshot();
+        if (snapshot) return jsonResponse(snapshot);
+      } catch (err) {
+        console.error("Snapshot storage unavailable:", err);
+      }
+      return jsonResponse({ error: "Weather data temporarily unavailable." }, 503);
     }
     return env.ASSETS.fetch(request);
   },
 
-  async scheduled(controller, env, ctx) {
-    if (![6, 13].includes(mountainHour())) return;
-    const snapshot = await buildSnapshot();
-    await putCachedSnapshot(snapshot);
+  async scheduled(controller, env) {
+    if (!REFRESH_HOURS.includes(mountainHour())) return;
+    await snapshotStore(env).getSnapshot();
   },
 };

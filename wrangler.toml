@@ -6,6 +6,13 @@ compatibility_date = "2026-08-13"
 directory = "./public"
 binding = "ASSETS"
 
+[durable_objects]
+bindings = [{ name = "SNAPSHOTS", class_name = "SnapshotStore" }]
+
+[[migrations]]
+tag = "snapshot-store-v1"
+new_sqlite_classes = ["SnapshotStore"]
+
 # Hourly tick; the worker only pulls data at 6:00 AM and 1:00 PM America/Denver.
 [triggers]
 crons = ["0 * * * *"]
