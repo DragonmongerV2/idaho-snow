@@ -25,24 +25,3 @@ export async function parseTamarackReport(response) {
   }
   return { summitDepthIn: depth("Summit Base Depth"), midDepthIn: depth("Mid Base Depth"), reportedAt, stale: false };
 }
-
-async function fetchTamarackReport() {
-  const response = await fetch(TAMARACK_REPORT_URL, {
-    headers: { Accept: "text/html", "User-Agent": "idaho-snow" },
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!response.ok || response.headers.get("cf-mitigated") === "challenge") {
-    await response.body?.cancel().catch(() => {});
-    throw new Error(`Resort report unavailable (HTTP ${response.status})`);
-  }
-  return parseTamarackReport(response);
-}
-
-export async function loadTamarackReport(previous, fetchReport = fetchTamarackReport) {
-  try {
-    return await fetchReport();
-  } catch (err) {
-    console.warn("Tamarack snow report refresh failed:", err.message);
-    return previous ? { ...previous, stale: true } : null;
-  }
-}

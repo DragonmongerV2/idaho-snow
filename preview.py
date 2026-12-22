@@ -126,7 +126,7 @@ def build_snapshot() -> dict:
         {
             "latitude": latitudes,
             "longitude": longitudes,
-            "current": "temperature_2m,precipitation_probability,weather_code,snowfall,snow_depth",
+            "current": "temperature_2m,precipitation_probability,weather_code,snowfall",
             "hourly": "temperature_2m,precipitation_probability,snowfall,weather_code",
             "daily": "sunrise,sunset",
             "temperature_unit": "fahrenheit",
@@ -141,14 +141,13 @@ def build_snapshot() -> dict:
     triplets = ",".join(r["snotel"]["triplet"] for r in RESORTS)
     snow_url = (
         "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data"
-        f"?stationTriplets={triplets}&elements=SNWD,WTEQ&duration=DAILY"
+        f"?stationTriplets={triplets}&elements=WTEQ&duration=DAILY"
         f"&beginDate={mountain_date(-5)}&endDate={mountain_date(0)}"
     )
     snowpack = {}
     try:
         for row in fetch_json(snow_url):
             snowpack[row["stationTriplet"]] = {
-                "baseDepthIn": latest_number(row, "SNWD"),
                 "snowpackSweIn": latest_number(row, "WTEQ"),
             }
     except Exception:
@@ -162,9 +161,6 @@ def build_snapshot() -> dict:
         daily = forecast.get("daily") or {}
         start = current_hour_index(hourly.get("time") or [], current.get("time"))
         pack = snowpack.get(resort["snotel"]["triplet"]) or {}
-        base = pack.get("baseDepthIn")
-        if base is None and isinstance(current.get("snow_depth"), (int, float)):
-            base = round(current["snow_depth"] * 39.3700787)
         resorts.append(
             {
                 "id": resort["id"],
@@ -178,7 +174,8 @@ def build_snapshot() -> dict:
                     "h48": round_num(sum_snow_inches(hourly, start, 48), 1),
                     "h72": round_num(sum_snow_inches(hourly, start, 72), 1),
                 },
-                "baseDepthIn": base,
+                "baseDepthIn": None,
+                "resortReport": None,
                 "snowpackSweIn": pack.get("snowpackSweIn"),
                 "sunrise": (daily.get("sunrise") or [None])[0],
                 "sunset": (daily.get("sunset") or [None])[0],

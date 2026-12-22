@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { loadTamarackReport } from "./tamarack.js";
+import { loadResortReport } from "./resort-reports.js";
 
 const RESORTS = [
   {
@@ -33,7 +33,6 @@ const RESORTS = [
 
 const TZ_NAME = "America/Denver";
 const SNAPSHOT_KEY = "latest";
-const TAMARACK_REPORT_KEY = "tamarack-report";
 const REFRESH_HOURS = [6, 13];
 const FAILURE_COOLDOWN_MS = 60_000;
 const LOCAL_CLOCK = new Intl.DateTimeFormat("en-US", {
@@ -155,7 +154,7 @@ async function buildSnapshot() {
   const params = new URLSearchParams({
     latitude: latitudes,
     longitude: longitudes,
-    current: "temperature_2m,precipitation_probability,weather_code,snowfall,snow_depth",
+    current: "temperature_2m,precipitation_probability,weather_code,snowfall",
     hourly: "temperature_2m,precipitation_probability,snowfall,weather_code",
     daily: "sunrise,sunset",
     temperature_unit: "fahrenheit",
@@ -173,14 +172,13 @@ async function buildSnapshot() {
   const triplets = RESORTS.map((r) => r.snotel.triplet).join(",");
   const snowUrl =
     "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data" +
-    `?stationTriplets=${triplets}&elements=SNWD,WTEQ&duration=DAILY` +
+    `?stationTriplets=${triplets}&elements=WTEQ&duration=DAILY` +
     `&beginDate=${mountainDate(-5)}&endDate=${mountainDate(0)}`;
 
   let snowpack = {};
   try {
     for (const row of await fetchJson(snowUrl)) {
       snowpack[row.stationTriplet] = {
-        baseDepthIn: latestNumber(row, "SNWD"),
         snowpackSweIn: latestNumber(row, "WTEQ"),
       };
     }
@@ -198,11 +196,6 @@ async function buildSnapshot() {
     const start = currentHourIndex(hourly.time, current.time);
     const pack = snowpack[resort.snotel.triplet] || {};
 
-    let base = pack.baseDepthIn;
-    if (base === null && typeof current.snow_depth === "number") {
-      base = Math.round(current.snow_depth * 39.3700787);
-    }
-
     resorts.push({
       id: resort.id,
       name: resort.name,
@@ -215,7 +208,7 @@ async function buildSnapshot() {
         h48: roundNum(sumSnowInches(hourly, start, 48), 1),
         h72: roundNum(sumSnowInches(hourly, start, 72), 1),
       },
-      baseDepthIn: resort.id === "tamarack" ? null : base,
+      baseDepthIn: null,
       snowpackSweIn: pack.snowpackSweIn,
       sunrise: (daily.sunrise || [null])[0],
       sunset: (daily.sunset || [null])[0],
@@ -248,18 +241,19 @@ export class SnapshotStore extends DurableObject {
 
   async #getOrRefresh() {
     const slot = refreshSlot(new Date());
-    const [snapshot, resortReport] = await Promise.all([
+    const [snapshot, reports] = await Promise.all([
       this.#getWeatherSnapshot(slot),
-      this.#getTamarackReport(slot),
+      Promise.all(RESORTS.map(async ({ id }) => [id, await this.#getResortReport(id, slot)])),
     ]);
     if (!snapshot) return null;
+    const byResort = Object.fromEntries(reports);
     return {
       ...snapshot,
-      resorts: snapshot.resorts.map(resort => resort.id === "tamarack" ? {
+      resorts: snapshot.resorts.map(resort => ({
         ...resort,
-        baseDepthIn: null, // Older snapshots may still contain the valley depth.
-        resortReport,
-      } : resort),
+        baseDepthIn: null, // Never surface nearby or modeled depth from older snapshots.
+        resortReport: byResort[resort.id] ?? null,
+      })),
     };
   }
 
@@ -280,12 +274,14 @@ export class SnapshotStore extends DurableObject {
     return saved ? { ...saved.snapshot, stale: true } : null;
   }
 
-  async #getTamarackReport(slot) {
-    const saved = await this.ctx.storage.get(TAMARACK_REPORT_KEY);
+  async #getResortReport(id, slot) {
+    // Keep the existing tamarack-report key so saved readings survive deployment.
+    const key = `${id}-report`;
+    const saved = await this.ctx.storage.get(key);
     if (saved?.slot === slot) return saved.report;
     // Cache attempts as well as successes so visitor traffic cannot hammer the resort site.
-    const report = await loadTamarackReport(saved?.report);
-    await this.ctx.storage.put(TAMARACK_REPORT_KEY, { slot, report });
+    const report = await loadResortReport(id, saved?.report);
+    await this.ctx.storage.put(key, { slot, report });
     return report;
   }
 }
