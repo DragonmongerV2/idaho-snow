@@ -9,7 +9,8 @@ No weather API keys are required.
 | Field | Source |
 | --- | --- |
 | Temperature, chance of snow, 24/48/72 hr snowfall, sunrise/sunset | [Open-Meteo](https://open-meteo.com/) (free, no key) |
-| Base depth | USDA SNOTEL snow depth (SNWD) |
+| Tamarack summit and mid-mountain base depth | [Tamarack Resort snow report](https://tamarackidaho.com/the-mountain/snow-report) |
+| Base depth at Bogus Basin and Brundage | Nearby USDA SNOTEL snow depth (SNWD) |
 | Snowpack | USDA SNOTEL snow water equivalent (SWE) |
 
 Nearby SNOTEL stations:
@@ -22,7 +23,7 @@ A Cloudflare Worker refreshes the snapshot at **6:00 AM and 1:00 PM Mountain Tim
 
 ## Run locally
 
-Python works without extra packages:
+The lightweight Python preview works without extra packages but does not fetch Tamarack Resort depths. Use the Worker preview below to test that integration.
 
 ```bash
 cd idaho-snow
@@ -52,6 +53,6 @@ Cron is already set. The worker wakes up every hour and only fetches new data wh
 ## Notes
 
 - August will show 0" snow and 0% chance of snow. That is expected.
-- Base depth is measured snow on the ground at the nearby SNOTEL site, not an official resort report.
+- Tamarack’s resort report is fetched once per refresh slot and cached separately from the weather snapshot. If the fetch or parsing fails, the last successful report is labeled as such; if none exists, resort depths are unavailable. Long Valley SWE is a separate station reading, never a substitute for resort depth.
 - Snowpack is SWE (water stored in the snow), which is the usual SNOTEL “snowpack” number.
 - Anthropic is not used in this baseline.

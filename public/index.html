@@ -112,7 +112,8 @@
       font-size: 0.8rem;
       padding-bottom: 2rem;
     }
-    footer a { color: var(--accent); text-decoration: none; }
+    footer a, .report-note a { color: var(--accent); }
+    .report-note { color: var(--muted); font-size: 0.8rem; margin: 0.5rem 0; }
   </style>
 </head>
 <body>
@@ -141,7 +142,25 @@
       return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     }
 
+    function renderTamarackDepth(report) {
+      return `
+        <div class="row">
+          <span class="label">Summit base depth</span>
+          <span class="value">${formatIn(report?.summitDepthIn)}</span>
+        </div>
+        <div class="row">
+          <span class="label">Mid-mountain base depth</span>
+          <span class="value">${formatIn(report?.midDepthIn)}</span>
+        </div>
+        <p class="report-note">
+          <a href="https://tamarackidaho.com/the-mountain/snow-report">Tamarack Resort snow report</a>
+          ${report ? ` · ${report.stale ? "Stale · Last available report: " : "Reported: "}${report.reportedAt} MT` : " · Resort readings unavailable"}
+        </p>
+      `;
+    }
+
     function renderCard(resort) {
+      const isTamarack = resort.id === "tamarack";
       return `
         <article class="card">
           <h2>${resort.name}</h2>
@@ -168,12 +187,13 @@
               <span class="value">${formatIn(resort.snowfallIn.h72)}</span>
             </div>
           </div>
+          ${isTamarack ? renderTamarackDepth(resort.resortReport) : `
+            <div class="row">
+              <span class="label">Base depth</span>
+              <span class="value">${formatIn(resort.baseDepthIn)}</span>
+            </div>`}
           <div class="row">
-            <span class="label">Base depth</span>
-            <span class="value">${formatIn(resort.baseDepthIn)}</span>
-          </div>
-          <div class="row">
-            <span class="label">Snowpack (SWE)</span>
+            <span class="label">${isTamarack ? "Long Valley station SWE (SNOTEL)" : "Snowpack (SWE)"}</span>
             <span class="value">${formatIn(resort.snowpackSweIn)}</span>
           </div>
           <div class="row">
