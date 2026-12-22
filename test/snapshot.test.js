@@ -53,6 +53,7 @@ it("shares concurrent requests and keeps successful reports in storage across an
   const [first, second] = await Promise.all([getSnapshot(), getSnapshot()]);
   expect(first).toEqual(second);
   expect(first.resorts.map(r => r.resortReport.summitDepthIn)).toEqual([18, 40, 34]);
+  expect(first.resorts.map(r => r.resortReport.snowfall24hIn)).toEqual([{ summit: 2 }, { base: 0, lakeview: 3 }, { summit: 0, mid: 1 }]);
   expect(first.resorts.map(r => r.snowpackSweIn)).toEqual([null, null, 0]);
   expect(first.resorts.every(r => r.baseDepthIn === null && r.snowfallIn.h24 === 0)).toBe(true);
   await abortAllDurableObjects();
@@ -67,7 +68,7 @@ it("stores both unavailable and stale failures, then retries each resort next sl
     "bogusbasin.org": () => offline ? new Response(null, { status: 503 }) : new Response(bogus(0)),
     "tamarackidaho.com": () => offline ? new Response(tamarack("—")) : new Response(tamarack()),
   });
-  const previous = { summitDepthIn: 30, midDepthIn: 21, reportedAt: "21 Dec 2026 at 1:00 PM", stale: false };
+  const previous = { summitDepthIn: 30, midDepthIn: 21, snowfall24hIn: { summit: 4, mid: 0 }, reportedAt: "21 Dec 2026 at 1:00 PM", stale: false };
   await runInDurableObject(store(), async (_, state) => {
     await state.storage.put("tamarack-report", { slot: "2026-12-21/13", report: previous });
   });
