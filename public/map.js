@@ -13,12 +13,16 @@ const LEVELS = {
   intermediate: { label: "Blue", color: "#1565e0", width: 3.2 },
   advanced: { label: "Black", color: "#0b0b0d", width: 3.2 },
   expert: { label: "Double black", color: "#0b0b0d", width: 3.2 },
-  park: { label: "Terrain park", color: "#e8611c", width: 3.2 },
+  freeride: { label: "Freeride", color: "#d9661f", width: 3.2 },
 };
-const LIFT_COLOR = "#ff2b2b";
+const LIFT_COLOR = "#d8301c";
 const LIT_COLOR = "#ffd9a0";
-const CONNECTOR = /cat track|parking|grooming|connector|cut-? ?off|traverse/i; // Labelled only when there is room.
-const START = { azimuth: -128, polar: 57 }; // Degrees; azimuth is a compass-style angle around the model.
+const CONNECTOR = /cat track|parking|groom|connector|cut-? ?off|traverse|^to |access|return/i; // Labelled only when there is room.
+const POLAR = 57; // Opening tilt, in degrees from straight overhead.
+// Compass bearing the visitor first looks from: the side each resort's base area faces.
+const VIEW_FROM = { "bogus-basin": -128, brundage: -106, tamarack: 66 };
+const SUN_OFFSET = { "bogus-basin": 74, brundage: 112, tamarack: 104 }; // Raking light, degrees round from that view.
+const LIFT_KINDS = { chair: "Chairlift", carpet: "Magic carpet", platter: "Platter lift" };
 
 const stage = document.getElementById("map-stage");
 const canvas = document.getElementById("map-canvas");
@@ -27,20 +31,35 @@ const detail = document.getElementById("map-detail");
 const status = document.getElementById("map-status");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-start().catch(error => {
+function fail(error) {
   console.error(error);
   stage.dataset.state = "failed";
   status.textContent = "The 3D map couldn’t load on this device. Snow reports are below.";
-});
+}
+try {
+  start();
+} catch (error) {
+  fail(error);
+}
 
-async function start() {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+function fatLine(registry, paths, options) {
+  const segments = [];
+  for (const path of paths) {
+    for (let i = 1; i < path.length; i++) segments.push(...path[i - 1].toArray(), ...path[i].toArray());
+  }
+  const geometry = new LineSegmentsGeometry().setPositions(segments);
+  const material = new LineMaterial({ transparent: true, ...options });
+  registry.push(material);
+  return new LineSegments2(geometry, material);
+}
+
+async function loadModel(id) {
   const load = async (path, type) => {
     const response = await fetch(path);
     if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
     return response[type]();
   };
-  const [data, buffer] = await Promise.all([load("/map/bogus-basin.json", "json"), load("/map/bogus-basin.bin", "arrayBuffer")]);
+  const [data, buffer] = await Promise.all([load(`/map/${id}.json`, "json"), load(`/map/${id}.bin`, "arrayBuffer")]);
 
   // ---- Terrain -----------------------------------------------------------
   const { cols, rows, cell, radii: [rx, ry] } = data;
@@ -49,6 +68,7 @@ async function start() {
   const heights = Float32Array.from({ length: count }, (_, i) => raw.getUint16(i * 2, true) * data.scale); // Metres above data.low.
   const trees = new Uint8Array(buffer, count * 2, count);
   const glow = new Uint8Array(buffer, count * 3, count);
+  const water = new Uint8Array(buffer, count * 4, count);
 
   function ground(east, north) {
     const c = Math.min(Math.max(east / cell + (cols - 1) / 2, 0), cols - 1.001);
@@ -58,14 +78,14 @@ async function start() {
   }
   const place = (east, north, above = 0) => new Vector3(east / UNIT, (ground(east, north) + above) / UNIT * RELIEF, -north / UNIT);
 
-  const scene = new Scene();
-  const camera = new PerspectiveCamera(32, 1, 1, 400);
+  const root = new Group();
+  const sunBearing = (VIEW_FROM[id] + SUN_OFFSET[id]) * Math.PI / 180;
   const uniforms = {
     night: { value: 0 },
     radii: { value: new Vector2(rx / UNIT, ry / UNIT) },
     low: { value: data.low },
     toMetres: { value: UNIT / RELIEF },
-    sun: { value: new Vector3(-0.62, 0.5, -0.45).normalize() },
+    sun: { value: new Vector3(Math.sin(sunBearing) * 0.77, 0.5, -Math.cos(sunBearing) * 0.77).normalize() },
   };
 
   const terrain = new BufferGeometry();
@@ -86,20 +106,21 @@ async function start() {
   terrain.setAttribute("position", new BufferAttribute(position, 3));
   terrain.setAttribute("trees", new BufferAttribute(trees, 1, true));
   terrain.setAttribute("glow", new BufferAttribute(glow, 1, true));
+  terrain.setAttribute("water", new BufferAttribute(water, 1, true));
   terrain.setIndex(new BufferAttribute(index, 1));
   terrain.computeVertexNormals();
-  scene.add(new Mesh(terrain, new ShaderMaterial({
+  root.add(new Mesh(terrain, new ShaderMaterial({
     uniforms,
     vertexShader: `
-      attribute float trees; attribute float glow;
-      varying vec3 vNormal; varying vec3 vPos; varying float vTrees; varying float vGlow;
+      attribute float trees; attribute float glow; attribute float water;
+      varying vec3 vNormal; varying vec3 vPos; varying float vTrees; varying float vGlow; varying float vWater;
       void main() {
-        vNormal = normal; vPos = position; vTrees = trees; vGlow = glow;
+        vNormal = normal; vPos = position; vTrees = trees; vGlow = glow; vWater = water;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
       uniform float night, low, toMetres; uniform vec2 radii; uniform vec3 sun;
-      varying vec3 vNormal; varying vec3 vPos; varying float vTrees; varying float vGlow;
+      varying vec3 vNormal; varying vec3 vPos; varying float vTrees; varying float vGlow; varying float vWater;
       float contour(float feet, float every, float width) {
         float v = feet / every;
         float w = fwidth(v);
@@ -112,12 +133,13 @@ async function start() {
         vec3 n = normalize(vNormal);
         float lit = max(dot(n, sun), 0.0);
         float sky = 0.5 + 0.5 * n.y;
-        vec3 snow = mix(vec3(0.36, 0.39, 0.45), vec3(1.06, 1.05, 1.03), smoothstep(0.08, 0.80, lit)) * (0.72 + 0.28 * sky);
-        vec3 woods = snow * vec3(0.74, 0.745, 0.77);
+        vec3 snow = mix(vec3(0.40, 0.37, 0.39), vec3(1.02, 0.99, 0.93), smoothstep(0.05, 0.92, lit)) * (0.72 + 0.28 * sky);
+        vec3 woods = snow * vec3(0.75, 0.735, 0.73);
         vec3 day = mix(snow, woods, vTrees);
         float feet = (vPos.y * toMetres + low) * 3.28084;
         float lines = max(contour(feet, 100.0, 0.5) * 0.22, contour(feet, 500.0, 0.9) * 0.5);
         day = mix(day, vec3(0.10, 0.10, 0.12), lines);
+        day = mix(day, vec3(0.30, 0.53, 0.55), smoothstep(0.4, 0.6, vWater));
         vec3 dark = day * vec3(0.17, 0.19, 0.25);
         dark += day * vec3(1.0, 0.66, 0.34) * vGlow * 1.05 * (0.55 + 0.45 * n.y);
         dark = mix(dark, vec3(0.50, 0.16, 0.13), lines * 0.55 * (1.0 - vGlow));
@@ -138,7 +160,7 @@ async function start() {
   const plinth = new BufferGeometry();
   plinth.setAttribute("position", new BufferAttribute(wall, 3));
   plinth.setIndex(wallIndex);
-  scene.add(new Mesh(plinth, new ShaderMaterial({
+  root.add(new Mesh(plinth, new ShaderMaterial({
     uniforms, side: DoubleSide,
     vertexShader: `varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
@@ -148,8 +170,8 @@ async function start() {
         float v = vPos.y / 0.62;
         float joint = 1.0 - smoothstep(0.0, 0.06 + fwidth(v), abs(fract(v) - 0.5) * -1.0 + 0.5);
         float side = 0.5 + 0.5 * dot(n, normalize(vec3(sun.x, 0.0, sun.z)));
-        vec3 color = mix(vec3(0.085, 0.075, 0.075), vec3(0.34, 0.27, 0.25), side * side);
-        color = mix(color, vec3(0.03), joint * 0.6);
+        vec3 color = mix(vec3(0.20, 0.105, 0.075), vec3(0.66, 0.43, 0.34), side * side);
+        color = mix(color, vec3(0.12, 0.05, 0.035), joint * 0.6);
         gl_FragColor = vec4(color * mix(1.0, 0.45, night), 1.0);
       }`,
   })));
@@ -167,7 +189,7 @@ async function start() {
     });
     sketch.add(new Line(new BufferGeometry().setFromPoints(points), new LineBasicMaterial({ color: LIFT_COLOR, transparent: true, opacity })));
   }
-  scene.add(sketch);
+  root.add(sketch);
 
   // ---- Buildings ----------------------------------------------------------
   const wood = new ShaderMaterial({
@@ -195,21 +217,11 @@ async function start() {
     const mesh = new Mesh(new ExtrudeGeometry(new Shape(points), { depth: (top - floor + 11) / UNIT * RELIEF, bevelEnabled: false }), wood);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = floor / UNIT * RELIEF;
-    scene.add(mesh);
+    root.add(mesh);
   }
 
   // ---- Runs and lifts -----------------------------------------------------
   const lineMaterials = [];
-  function fatLine(paths, options) {
-    const segments = [];
-    for (const path of paths) {
-      for (let i = 1; i < path.length; i++) segments.push(...path[i - 1].toArray(), ...path[i].toArray());
-    }
-    const geometry = new LineSegmentsGeometry().setPositions(segments);
-    const material = new LineMaterial({ transparent: true, ...options });
-    lineMaterials.push(material);
-    return new LineSegments2(geometry, material);
-  }
   const drape = (flat, above, close) => {
     const path = [];
     for (let i = 0; i < flat.length; i += 2) path.push(place(flat[i], flat[i + 1], above));
@@ -234,10 +246,10 @@ async function start() {
     }
     for (const lit of [true, false]) {
       if (!buckets[lit].length) continue;
-      const line = fatLine(buckets[lit], { color: style.color, linewidth: style.width });
+      const line = fatLine(lineMaterials, buckets[lit], { color: style.color, linewidth: style.width });
       line.renderOrder = 1;
       layers.push({ line, level, lit, color: new Color(style.color) });
-      scene.add(line);
+      root.add(line);
     }
   }
 
@@ -260,18 +272,18 @@ async function start() {
     for (const top of tops) towers.push([place(top.x * UNIT, -top.z * UNIT), top]);
     features.push({ ...lift, type: "lift", layer: "lifts", paths: [path], anchor: path[Math.floor(path.length / 2)].clone(), title: lift.name, rank: chair ? 1e5 + lift.lengthM : 10 });
   }
-  const liftLine = fatLine(cables, { color: LIFT_COLOR, linewidth: 2.6 });
-  const towerLine = fatLine(towers, { color: "#5b1a16", linewidth: 1.8 });
+  const liftLine = fatLine(lineMaterials, cables, { color: LIFT_COLOR, linewidth: 2.6 });
+  const towerLine = fatLine(lineMaterials, towers, { color: "#5b1a16", linewidth: 1.8 });
   liftLine.renderOrder = 2;
-  scene.add(liftLine, towerLine);
+  root.add(liftLine, towerLine);
 
+  const summit = data.places.filter(p => p.kind === "peak").reduce((a, b) => (b.elevationM > a.elevationM ? b : a));
   for (const p of data.places) {
-    features.push({ ...p, type: p.kind, layer: "places", paths: [], anchor: place(...p.p, p.kind === "peak" ? 4 : 16), title: p.name, rank: p.name === "Shafer Butte" ? 2e5 : 5e4 });
+    features.push({ ...p, type: p.kind, layer: "places", paths: [], anchor: place(...p.p, p.kind === "peak" ? 4 : 16), title: p.name, rank: p === summit ? 2e5 : 5e4 });
   }
 
-  let highlight = null;
-
   // ---- Labels ------------------------------------------------------------
+  const layer = document.createElement("div");
   const labels = features.filter(f => f.name).map(feature => {
     const interactive = feature.type === "run" || feature.type === "lift";
     const el = document.createElement(interactive ? "button" : "span");
@@ -293,47 +305,56 @@ async function start() {
     }
     if (interactive) {
       el.type = "button";
-      el.addEventListener("click", () => select(feature));
+      el.addEventListener("click", () => layer.dispatchEvent(new CustomEvent("choose", { detail: feature })));
     }
-    labelLayer.append(el);
+    layer.append(el);
     return { feature, el, shown: false };
   }).sort((a, b) => b.feature.rank - a.feature.rank);
-  await document.fonts.ready;
-  const measure = () => labels.forEach(l => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; });
+
+  const high = heights.reduce((a, b) => Math.max(a, b));
+  return { id, name: data.name, root, layer, labels, features, layers, liftLine, towerLine, lineMaterials, uniforms, ground, rx, ry, high, top: high / UNIT * RELIEF };
+}
+
+function start() {
+  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(32, 1, 1, 400);
+  let model = null; // The resort on show; see show() below.
+  let highlight = null;
 
   // ---- State -------------------------------------------------------------
-  const visible = { easy: true, intermediate: true, advanced: true, expert: true, park: true, lifts: true };
+  const visible = { easy: true, intermediate: true, advanced: true, expert: true, freeride: true, lifts: true };
   let selected = null, night = false, dirty = true, labelsDue = 0;
   const wake = () => { dirty = true; };
   const isShown = f => f.layer === "places" || visible[f.layer];
 
   function restyle() {
-    const n = uniforms.night.value;
-    for (const { line, level, lit, color } of layers) {
+    const n = model.uniforms.night.value;
+    for (const { line, level, lit, color } of model.layers) {
       line.visible = visible[level];
       const bright = new Color(LIT_COLOR);
       line.material.color.copy(color).lerp(lit ? bright : new Color("#3b3e48"), n);
     }
-    liftLine.visible = towerLine.visible = visible.lifts;
-    liftLine.material.opacity = 1 - n * 0.35;
+    model.liftLine.visible = model.towerLine.visible = visible.lifts;
+    model.liftLine.material.opacity = 1 - n * 0.35;
     wake();
   }
 
   function select(feature) {
     selected = feature;
     if (highlight) {
-      scene.remove(highlight);
-      lineMaterials.splice(lineMaterials.indexOf(highlight.material), 1);
+      model.root.remove(highlight);
+      model.lineMaterials.splice(model.lineMaterials.indexOf(highlight.material), 1);
       highlight.geometry.dispose();
       highlight.material.dispose();
       highlight = null;
     }
-    for (const l of labels) l.el.classList.toggle("is-selected", l.feature === feature);
+    for (const l of model.labels) l.el.classList.toggle("is-selected", l.feature === feature);
     detail.hidden = !feature;
     if (feature) {
-      highlight = fatLine(feature.paths, { color: "#ff7a1a", linewidth: 7 });
+      highlight = fatLine(model.lineMaterials, feature.paths, { color: "#e0a032", linewidth: 7 });
       highlight.renderOrder = 3;
-      scene.add(highlight);
+      model.root.add(highlight);
       resizeLines();
       renderDetail(feature);
       const box = feature.paths.flat();
@@ -355,11 +376,11 @@ async function start() {
     if (f.type === "run") {
       const mark = document.createElement("i");
       mark.className = `mark mark-${f.level}`;
-      kind.append(mark, f.level !== "park" ? `${LEVELS[f.level].label} run` : f.name ? "Terrain park" : "Freeride area");
+      kind.append(mark, f.level !== "freeride" ? `${LEVELS[f.level].label} run` : /park|pipe/i.test(f.name) ? "Terrain park" : "Ungraded freeride");
       if (f.lengthM) facts.push(["Mapped length", distance(f.lengthM)]);
       facts.push(["Vertical drop", feet(f.dropM)], ["Night lighting", f.lit ? "Yes" : "Not marked"]);
     } else {
-      kind.append(f.number ? `Chair ${f.number}` : "Magic carpet");
+      kind.append(f.number ? `Chair ${f.number}` : LIFT_KINDS[f.kind]);
       facts.push(["Length", distance(f.lengthM)], ["Vertical rise", feet(f.riseM)]);
       if (f.seats) facts.push(["Seats", f.seats]);
       if (f.minutes) facts.push(["Ride time", `${f.minutes} min`]);
@@ -384,11 +405,15 @@ async function start() {
   orbit.addEventListener("change", wake);
   orbit.addEventListener("start", () => { flight = null; });
 
-  const home = new Vector3(0, 2.9, 0);
+  const home = new Vector3();
   let flight = null;
   const homeDistance = () => {
+    // Fit the ellipse as seen from this resort's opening angle.
     const half = Math.tan(camera.fov * Math.PI / 360);
-    return Math.max(rx / UNIT * 1.16 / (half * camera.aspect), ry / UNIT * 0.97 / half);
+    const a = VIEW_FROM[model.id] * Math.PI / 180;
+    const across = Math.hypot(model.rx * Math.cos(a), model.ry * Math.sin(a)) / UNIT;
+    const deep = Math.hypot(model.rx * Math.sin(a), model.ry * Math.cos(a)) / UNIT;
+    return Math.max(across * 1.27 / (half * camera.aspect), deep * 0.97 / half);
   };
   function offsetFor(azimuth, polar, length) {
     const a = azimuth * Math.PI / 180, p = polar * Math.PI / 180;
@@ -411,7 +436,7 @@ async function start() {
     const offset = camera.position.clone().sub(orbit.target).applyAxisAngle(new Vector3(0, 1, 0), degrees * Math.PI / 180);
     fly(orbit.target.clone().add(offset), orbit.target.clone(), 450);
   }
-  const goHome = ms => fly(home.clone().add(offsetFor(START.azimuth, START.polar, homeDistance())), home.clone(), ms);
+  const goHome = ms => fly(home.clone().add(offsetFor(VIEW_FROM[model.id], POLAR, homeDistance())), home.clone(), ms);
 
   // Plain scrolling moves the page until the visitor has clicked into the map.
   let engaged = false;
@@ -425,7 +450,6 @@ async function start() {
     probe.copy(point).project(camera);
     return { x: (probe.x + 1) / 2 * width, y: (1 - probe.y) / 2 * height, behind: probe.z > 1 };
   }
-  const highest = Math.max(...data.places.filter(p => p.kind === "peak").map(p => p.elevationM - data.low)) + 20;
   function hidden(point) {
     const direction = camera.position.clone().sub(point);
     const length = direction.length();
@@ -433,16 +457,16 @@ async function start() {
     for (let t = 0.5; t < length; t += 0.45) {
       const y = point.y + direction.y * t;
       const h = y / RELIEF * UNIT;
-      if (h > highest) return false;
+      if (h > model.high) return false;
       const east = (point.x + direction.x * t) * UNIT, north = -(point.z + direction.z * t) * UNIT;
-      if ((east / rx) ** 2 + (north / ry) ** 2 > 1) return false;
-      if (ground(east, north) > h + 2) return true;
+      if ((east / model.rx) ** 2 + (north / model.ry) ** 2 > 1) return false;
+      if (model.ground(east, north) > h + 2) return true;
     }
     return false;
   }
   function pick(x, y, reach) {
     let best = null, bestDistance = reach;
-    for (const f of features) {
+    for (const f of model.features) {
       if (!f.paths.length || !isShown(f)) continue;
       for (const path of f.paths) {
         let a = project(path[0]);
@@ -472,12 +496,16 @@ async function start() {
   canvas.addEventListener("pointermove", e => { if (e.pointerType === "mouse" && !e.buttons) hoverAt = local(e); });
 
   // ---- Label layout ------------------------------------------------------
+  const heroHead = document.querySelector(".hero-head");
+  let overlays = [];
   function layoutLabels(now) {
+    stage.classList.toggle("is-close", orbit.getDistance() < homeDistance() * 0.85);
     const relayout = now > labelsDue;
-    const taken = [];
+    // Keep labels clear of the title and readings laid over the map.
+    const taken = overlays.map(el => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }));
     const closeness = homeDistance() / orbit.getDistance();
     let quota = Math.round((width < 700 ? 5 : 13) * closeness ** 1.7);
-    const order = relayout ? [...labels].sort((a, b) => (b.feature === selected) - (a.feature === selected)) : labels;
+    const order = relayout ? [...model.labels].sort((a, b) => (b.feature === selected) - (a.feature === selected)) : model.labels;
     if (relayout) labelsDue = now + 140;
     for (const l of order) {
       const f = l.feature;
@@ -487,7 +515,7 @@ async function start() {
         const chosen = f === selected;
         let ok = isShown(f) && !p.behind && x > 4 && y > 4 && x + l.w < width - 4 && y + l.h < height - 4;
         if (ok && !chosen && f.type === "run") ok = quota > 0 && (!night || f.lit);
-        if (ok && !chosen && f.kind === "carpet") ok = closeness > 2;
+        if (ok && !chosen && f.type === "lift" && f.kind !== "chair") ok = closeness > 2;
         if (ok && !chosen) ok = !taken.some(t => x < t.x + t.w + 6 && x + l.w + 6 > t.x && y < t.y + t.h + 4 && y + l.h + 4 > t.y);
         if (ok && !chosen) ok = !hidden(f.anchor);
         if (ok) {
@@ -506,9 +534,11 @@ async function start() {
   // ---- Frame loop --------------------------------------------------------
   let width = 0, height = 0, onScreen = true, settle = 0;
   function resizeLines() {
-    for (const m of lineMaterials) m.resolution.set(width, height);
+    for (const m of model.lineMaterials) m.resolution.set(width, height);
   }
+  const measure = () => model.labels.forEach(l => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; });
   function resize() {
+    if (!model) return;
     const atHome = !width || Math.abs(orbit.getDistance() - homeDistance()) < 0.5;
     width = stage.clientWidth;
     height = stage.clientHeight;
@@ -520,15 +550,17 @@ async function start() {
     resizeLines();
     measure();
     if (atHome && !flight) {
-      camera.position.copy(home).add(offsetFor(START.azimuth, START.polar, homeDistance()));
+      camera.position.copy(home).add(offsetFor(VIEW_FROM[model.id], POLAR, homeDistance()));
       orbit.target.copy(home);
     }
+    overlays = getComputedStyle(heroHead).position === "absolute" ? [...heroHead.children] : [];
     labelsDue = 0;
     wake();
   }
   function frame(now) {
     if (!onScreen) return;
     requestAnimationFrame(frame);
+    if (!model) return;
     if (flight) {
       const t = Math.min(Math.max((now - flight.begin) / flight.ms, 0), 1);
       const ease = 1 - (1 - t) ** 3;
@@ -539,14 +571,14 @@ async function start() {
     }
     orbit.update();
     // Keep the pivot on the model when the visitor pans.
-    orbit.target.x = Math.min(Math.max(orbit.target.x, -rx / UNIT), rx / UNIT);
-    orbit.target.z = Math.min(Math.max(orbit.target.z, -ry / UNIT), ry / UNIT);
-    orbit.target.y = Math.min(Math.max(orbit.target.y, 0), 13);
+    orbit.target.x = Math.min(Math.max(orbit.target.x, -model.rx / UNIT), model.rx / UNIT);
+    orbit.target.z = Math.min(Math.max(orbit.target.z, -model.ry / UNIT), model.ry / UNIT);
+    orbit.target.y = Math.min(Math.max(orbit.target.y, 0), model.top);
     const nightTarget = night ? 1 : 0;
-    if (uniforms.night.value !== nightTarget) {
+    if (model.uniforms.night.value !== nightTarget) {
       const step = reducedMotion.matches ? 1 : 0.05;
-      const n = uniforms.night.value;
-      uniforms.night.value = n < nightTarget ? Math.min(n + step, 1) : Math.max(n - step, 0);
+      const n = model.uniforms.night.value;
+      model.uniforms.night.value = n < nightTarget ? Math.min(n + step, 1) : Math.max(n - step, 0);
       restyle();
     }
     if (hoverAt) {
@@ -574,13 +606,13 @@ async function start() {
     });
   }
   const nightButton = document.getElementById("map-night");
-  nightButton.addEventListener("click", () => {
-    night = !night;
+  nightButton.addEventListener("click", () => setNight(!night));
+  function setNight(on) {
+    night = on;
     nightButton.setAttribute("aria-pressed", night);
-    stage.classList.toggle("is-night", night);
     labelsDue = 0;
     wake();
-  });
+  }
   const actions = {
     in: () => zoom(0.7), out: () => zoom(1.43), left: () => spin(-30), right: () => spin(30),
     home: () => { select(null); goHome(); }, close: () => select(null),
@@ -588,13 +620,61 @@ async function start() {
   for (const button of document.querySelectorAll("[data-map]")) button.addEventListener("click", () => actions[button.dataset.map]());
   addEventListener("keydown", e => { if (e.key === "Escape" && selected) select(null); });
 
-  new ResizeObserver(resize).observe(stage);
-  resize();
-  restyle();
-  if (!reducedMotion.matches) {
-    camera.position.copy(home).add(offsetFor(START.azimuth - 40, START.polar - 14, homeDistance() * 1.2));
-    goHome(2200);
+  // ---- Switching resorts -------------------------------------------------
+  const models = new Map();
+  async function show(id) {
+    if (!models.has(id)) models.set(id, loadModel(id));
+    const controls = document.getElementById("map-controls");
+    if (model?.id !== id) {
+      stage.dataset.state = "loading";
+      status.textContent = "Loading the mountain…";
+      controls.inert = true;
+    }
+    let next;
+    try {
+      [next] = await Promise.all([models.get(id), document.fonts.ready]);
+    } catch (error) {
+      models.delete(id); // Let a later visit try again.
+      if (document.documentElement.dataset.resort === id) fail(error);
+      return;
+    }
+    // The visitor may have picked another resort while this one loaded.
+    if (document.documentElement.dataset.resort !== id) return;
+    if (model !== next) {
+      if (model) {
+        select(null);
+        model.root.removeFromParent();
+        model.layer.remove();
+      }
+      model = next;
+      flight = null;
+      if (!model.layer.dataset.wired) {
+        model.layer.dataset.wired = "yes";
+        model.layer.addEventListener("choose", e => select(e.detail));
+      }
+      scene.add(model.root);
+      labelLayer.append(model.layer);
+      const hasNight = model.features.some(f => f.lit);
+      nightButton.hidden = !hasNight;
+      if (!hasNight) setNight(false);
+      model.uniforms.night.value = night ? 1 : 0;
+      canvas.setAttribute("aria-label", `3D model of ${model.name} showing ski runs and lifts`);
+      home.set(0, model.top * 0.27, 0);
+      width = 0; // Forces resize() to frame the new model.
+      resize();
+      restyle();
+      if (!reducedMotion.matches) {
+        camera.position.copy(home).add(offsetFor(VIEW_FROM[id] - 40, POLAR - 14, homeDistance() * 1.2));
+        goHome(2200);
+      }
+    }
+    stage.dataset.state = "ready";
+    controls.inert = false;
   }
+  addEventListener("resortchange", e => show(e.detail));
+  show(document.documentElement.dataset.resort);
+
+  new ResizeObserver(resize).observe(stage);
   new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting && !onScreen) {
       onScreen = true;
@@ -603,6 +683,4 @@ async function start() {
     onScreen = entry.isIntersecting;
   }).observe(stage);
   requestAnimationFrame(frame);
-  stage.dataset.state = "ready";
-  document.getElementById("map-controls").inert = false;
 }

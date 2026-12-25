@@ -4,19 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Idaho Snow</title>
-  <meta name="description" content="Snow reports for Bogus Basin, Brundage and Tamarack, with a 3D map of Bogus Basin’s runs and lifts.">
-  <meta name="theme-color" content="#070707">
-  <link rel="preload" href="/fonts/michroma.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/fonts/saira.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="description" content="Snow reports for Bogus Basin, Brundage and Tamarack, with a 3D map of each mountain’s runs and lifts.">
+  <meta name="theme-color" content="#1a110d">
+  <link rel="preload" href="/fonts/federo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/jost.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="site">
     <a class="wordmark" href="/">Idaho Snow</a>
-    <nav aria-label="Resorts">
-      <a href="#bogus-basin">Bogus Basin</a>
-      <a href="#brundage">Brundage</a>
-      <a href="#tamarack">Tamarack</a>
+    <nav aria-label="Choose a mountain" class="mountains">
+      <button type="button" data-resort="bogus-basin" aria-pressed="true">Bogus Basin</button>
+      <button type="button" data-resort="brundage" aria-pressed="false">Brundage</button>
+      <button type="button" data-resort="tamarack" aria-pressed="false">Tamarack</button>
     </nav>
   </header>
 
@@ -28,7 +28,7 @@
       </div>
 
       <div class="stage" id="map-stage" data-state="loading">
-        <canvas id="map-canvas" role="img" aria-label="3D model of Bogus Basin showing ski runs and lifts"></canvas>
+        <canvas id="map-canvas" role="img" aria-label="3D model of the ski area showing runs and lifts"></canvas>
         <div id="map-labels" class="map-labels"></div>
         <p id="map-status" class="map-status" role="status">Loading the mountain…</p>
         <aside id="map-detail" class="map-detail" aria-live="polite" hidden>
@@ -47,7 +47,7 @@
           <button type="button" data-layer="intermediate" aria-pressed="true"><i class="mark mark-intermediate"></i>Blue</button>
           <button type="button" data-layer="advanced" aria-pressed="true"><i class="mark mark-advanced"></i>Black</button>
           <button type="button" data-layer="expert" aria-pressed="true"><i class="mark mark-expert"></i>Double black</button>
-          <button type="button" data-layer="park" aria-pressed="true"><i class="mark mark-park"></i>Parks</button>
+          <button type="button" data-layer="freeride" aria-pressed="true"><i class="mark mark-freeride"></i>Freeride</button>
           <button type="button" data-layer="lifts" aria-pressed="true"><i class="mark mark-lift"></i>Lifts</button>
           <button type="button" id="map-night" class="night" aria-pressed="false"><i class="mark mark-night"></i>Night skiing</button>
         </div>

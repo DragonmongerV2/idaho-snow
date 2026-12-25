@@ -1,7 +1,8 @@
-"""Build the static 3D map files for a ski area (currently Bogus Basin).
+"""Build the static 3D map files for each ski area.
 
     pip install numpy pillow pyarrow shapely
-    python scripts/build_map.py
+    python scripts/build_map.py            # every resort
+    python scripts/build_map.py tamarack   # just one
 
 Writes public/map/<id>.bin (terrain) and public/map/<id>.json (runs, lifts, places).
 The site only serves these files; it never calls the map sources at runtime.
@@ -14,6 +15,7 @@ import io
 import json
 import math
 import re
+import sys
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
@@ -31,22 +33,39 @@ OUT = Path(__file__).resolve().parent.parent / "public" / "map"
 ZOOM = 14
 CELL_M = 20
 
-AREA = {
-    "id": "bogus-basin",
-    "name": "Bogus Basin",
-    "center": (-116.0862, 43.7688),
-    "radii": (2900, 2500),  # The model is an ellipse: east-west, north-south metres.
+# Each model is an ellipse: centre lon/lat and radii in metres (east-west, north-south).
+AREAS = {
+    "bogus-basin": {"name": "Bogus Basin", "center": (-116.0862, 43.7688), "radii": (2900, 2500)},
+    "brundage": {"name": "Brundage", "center": (-116.1430, 45.0040), "radii": (2150, 2600)},
+    "tamarack": {"name": "Tamarack", "center": (-116.1430, 44.6865), "radii": (2700, 3000)},
 }
 # Corrections to names in the source data.
-RENAME = {"Bitteroot": "Bitterroot"}
-LODGES = {"J. R. Simplot Lodge": "Simplot Lodge", "Pioneer Lodge": "Pioneer Lodge", "Frontier Point Nordic Lodge": "Frontier Point Lodge"}
-LEVEL = {"novice": "easy", "easy": "easy", "intermediate": "intermediate", "advanced": "advanced", "expert": "expert", "freeride": "park"}
+RENAME = {"Bitteroot": "Bitterroot", "Bananna": "Banana"}
+LODGES = {
+    "J. R. Simplot Lodge": "Simplot Lodge", "Pioneer Lodge": "Pioneer Lodge", "Frontier Point Nordic Lodge": "Frontier Point Lodge",
+    "Brundage Mountain Lodge": "Brundage Lodge", "The Bear's Den": "Bear's Den",
+    "The Alfredo Miguel Afif Mid Mountain Lodge": "Mid Mountain Lodge",
+}
+# Published summit heights in metres, where the terrain tiles differ noticeably.
+PEAK_M = {"Brundage Mountain": 2378.4}
+LIFT_KINDS = {"chair_lift": "chair", "magic_carpet": "carpet", "platter": "platter"}
+LEVEL = {"novice": "easy", "easy": "easy", "intermediate": "intermediate", "advanced": "advanced", "expert": "expert", "freeride": "freeride"}
 
-lon0, lat0 = AREA["center"]
-rx, ry = AREA["radii"]
-M_LAT = 111132.95 - 559.85 * math.cos(2 * math.radians(lat0))
-M_LON = 111412.84 * math.cos(math.radians(lat0)) - 93.5 * math.cos(3 * math.radians(lat0))
-cols, rows = 2 * math.ceil(rx / CELL_M) + 1, 2 * math.ceil(ry / CELL_M) + 1
+
+def use_area(area_id):
+    """Point the coordinate helpers below at one resort."""
+    global lon0, lat0, rx, ry, M_LAT, M_LON, cols, rows
+    lon0, lat0 = AREAS[area_id]["center"]
+    rx, ry = AREAS[area_id]["radii"]
+    M_LAT = 111132.95 - 559.85 * math.cos(2 * math.radians(lat0))
+    M_LON = 111412.84 * math.cos(math.radians(lat0)) - 93.5 * math.cos(3 * math.radians(lat0))
+    cols, rows = 2 * math.ceil(rx / CELL_M) + 1, 2 * math.ceil(ry / CELL_M) + 1
+
+
+def fix_name(name):
+    for wrong, right in RENAME.items():
+        name = name.replace(wrong, right)
+    return name
 
 
 def to_xy(coords):
@@ -116,7 +135,8 @@ def densify(xy, step=25):
     return np.asarray(line.coords)
 
 
-def main():
+def build(area_id):
+    use_area(area_id)
     heights, gx, gy = load_heights()
     sample = lambda xy: bilinear(heights, xy[:, 0] / CELL_M + cols // 2, rows // 2 - xy[:, 1] / CELL_M)
     pack = lambda xy: [round(float(v), 1) for v in xy.ravel()]
@@ -125,11 +145,12 @@ def main():
     infra = overture("base", "infrastructure")
     land = overture("base", "land")
     buildings = overture("buildings", "building")
+    lakes = [f for f in overture("base", "water") if f["subtype"] in ("lake", "reservoir") and f["geom"].area]
 
     # Join the mapped segments of each named run; unnamed segments stay separate.
     groups = defaultdict(list)
     for i, f in enumerate(f for f in land_use if f["class"] == "downhill"):
-        name = re.sub(r"^#\d+\s+", "", f["name"]) if f["name"] else None
+        name = fix_name(re.sub(r"^#\d+\s+", "", f["name"])) if f["name"] else None
         level = LEVEL.get(f["tags"].get("piste:difficulty"), "intermediate")
         groups[(name or f"unnamed-{i}", level)].append((name, f))
     runs, lit_lines = [], []
@@ -157,21 +178,21 @@ def main():
     pylons = [to_xy([f["geom"].coords[0]])[0] for f in infra if f["class"] == "pylon" and f["geom"].geom_type == "Point"]
     lifts = []
     for f in infra:
-        if f["class"] not in ("chair_lift", "magic_carpet"):
+        if f["class"] not in LIFT_KINDS:
             continue
         xy = to_xy(f["geom"].coords)
+        if not inside(xy, 1).all():
+            raise SystemExit(f"{f['name']} leaves the model; increase radii")
         line = shapely.LineString(xy)
         z = sample(xy)
         name, _, number = re.sub(r"\s+Chair(?= #)", "", f["name"]).partition(" #")
-        for wrong, right in RENAME.items():
-            name = name.replace(wrong, right)
         along = sorted(line.project(shapely.Point(p)) for p in pylons if line.distance(shapely.Point(p)) < 8)
         towers = np.array([line.interpolate(d).coords[0] for d in along]).reshape(-1, 2)
         lifts.append({
-            "name": name, "number": int(number) if number else None,
-            "kind": "chair" if f["class"] == "chair_lift" else "carpet",
+            "name": fix_name(name), "number": int(number) if number else None,
+            "kind": LIFT_KINDS[f["class"]],
             "seats": int(f["tags"].get("aerialway:occupancy", 0)) or None,
-            "minutes": int(f["tags"].get("aerialway:duration", 0)) or None,
+            "minutes": round(float(f["tags"].get("aerialway:duration", 0))) or None,
             "p": pack(xy), "towers": pack(towers),
             "lengthM": round(line.length), "riseM": round(float(z.max() - z.min())),
         })
@@ -184,6 +205,7 @@ def main():
             if inside(xy).all():
                 # Use the terrain's own high point near the marker; mapped heights vary by a few metres.
                 summit = float(heights[np.hypot(gx - xy[0, 0], gy - xy[0, 1]) < 60].max())
+                summit = PEAK_M.get(f["name"], summit)
                 peaks.append({"name": f["name"], "kind": "peak", "p": pack(xy), "elevationM": round(summit)})
     blocks = []
     for f in buildings:
@@ -195,30 +217,43 @@ def main():
             c = np.asarray(f["geom"].centroid.coords)
             peaks.append({"name": LODGES[f["name"]], "kind": "lodge", "p": pack(to_xy(c)), "elevationM": round(float(sample(to_xy(c))[0]))})
 
-    # Per-cell masks: tree cover, and light spilling from runs lit at night.
+    # Per-cell masks: tree cover, light spilling from runs lit at night, and lakes.
     grid = shapely.points(gx.ravel(), gy.ravel())
     to_local = lambda g: shapely.transform(g, to_xy)
     woods = shapely.union_all([shapely.make_valid(to_local(f["geom"])) for f in land if f["class"] == "wood"])
     trees = np.clip(0.5 - np.where(shapely.contains(woods, grid), -1, 1) * shapely.distance(grid, woods.boundary) / 30, 0, 1)
-    light = np.exp(-(shapely.distance(grid, shapely.union_all(lit_lines)) / 55) ** 2)
+    light = np.exp(-(shapely.distance(grid, shapely.union_all(lit_lines)) / 55) ** 2) if lit_lines else np.zeros(len(grid))
+
+    shores = shapely.union_all([shapely.make_valid(to_local(f["geom"])) for f in lakes])
+    water = np.zeros(len(grid))
+    if not shores.is_empty:
+        water = np.clip(0.5 + np.where(shapely.contains(shores, grid), 1, -1) * shapely.distance(grid, shores.boundary) / 60, 0, 1)
+    outline = shapely.Point(0, 0).buffer(1, 64)
+    outline = shapely.transform(outline, lambda p: p * (rx * 0.93, ry * 0.93))
+    for f in lakes:
+        shown = shapely.make_valid(to_local(f["geom"])).intersection(outline)
+        if f["name"] and shown.area > 200_000:
+            xy = np.asarray(shown.representative_point().coords)
+            peaks.append({"name": f["name"], "kind": "lake", "p": pack(xy), "elevationM": round(float(sample(xy)[0]))})
 
     low, high = float(heights.min()), float(heights.max())
     scale = (high - low) / 65535
     packed = np.round((heights - low) / scale).astype("<u2").tobytes()
-    masks = b"".join(np.round(m * 255).astype("u1").tobytes() for m in (trees, light))
+    masks = b"".join(np.round(m * 255).astype("u1").tobytes() for m in (trees, light, water))
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"{AREA['id']}.bin").write_bytes(packed + masks)
+    (OUT / f"{area_id}.bin").write_bytes(packed + masks)
     lift_z = np.concatenate([sample(np.array(l["p"]).reshape(-1, 2)) for l in lifts])
     meta = {
-        "name": AREA["name"], "center": AREA["center"], "radii": AREA["radii"], "cell": CELL_M, "cols": cols, "rows": rows,
+        "name": AREAS[area_id]["name"], "center": AREAS[area_id]["center"], "radii": AREAS[area_id]["radii"], "cell": CELL_M, "cols": cols, "rows": rows,
         "low": round(low, 2), "scale": scale, "liftLowM": round(float(lift_z.min())), "liftHighM": round(float(lift_z.max())),
         "runs": runs, "lifts": lifts, "places": peaks, "buildings": blocks,
     }
-    (OUT / f"{AREA['id']}.json").write_text(json.dumps(meta, separators=(",", ":"), ensure_ascii=False) + "\n")
-    print(f"{cols}x{rows} cells, {low:.0f}-{high:.0f} m, {len(runs)} runs ({sum(r['lit'] for r in runs)} lit), {len(lifts)} lifts, {len(peaks)} places, {len(blocks)} buildings")
+    (OUT / f"{area_id}.json").write_text(json.dumps(meta, separators=(",", ":"), ensure_ascii=False) + "\n")
+    print(f"{area_id}: {cols}x{rows} cells, {low:.0f}-{high:.0f} m, {len(runs)} runs ({sum(r['lit'] for r in runs)} lit), {len(lifts)} lifts, {len(peaks)} places, {len(blocks)} buildings")
     for lift in lifts:
         print(f"  {lift['name']} #{lift['number']}: {lift['lengthM']} m long, {lift['riseM']} m rise, {len(lift['towers']) // 2} towers")
 
 
 if __name__ == "__main__":
-    main()
+    for area_id in sys.argv[1:] or AREAS:
+        build(area_id)
