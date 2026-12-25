@@ -36,6 +36,26 @@ const resortReports = {
   },
 };
 
+// The mountain on the 3D map, with the readings shown beside its name.
+const heroReadings = {
+  "bogus-basin": { depth: "summitDepthIn", snowfall: ["Last 24 hours", "summit"] },
+  brundage: { depth: "summitDepthIn", snowfall: ["Last 24 hours, Lakeview", "lakeview"] },
+  tamarack: { depth: "summitDepthIn", snowfall: ["Last 24 hours", "summit"] },
+};
+const resortButtons = document.querySelectorAll(".mountains [data-resort]");
+let snapshot = null;
+
+function showResort(id) {
+  document.documentElement.dataset.resort = id;
+  for (const button of resortButtons) {
+    const current = button.dataset.resort === id;
+    button.setAttribute("aria-pressed", current);
+    if (current) document.getElementById("hero-title").textContent = button.textContent;
+  }
+  renderHero(snapshot?.resorts.find(resort => resort.id === id));
+  dispatchEvent(new CustomEvent("resortchange", { detail: id }));
+}
+
 function reportNote(report) {
   if (!report) return "Resort readings unavailable";
   const stale = report.stale ? "Stale · " : "";
@@ -98,6 +118,7 @@ function renderResort(resort) {
       <header>
         <h3>${resort.name}</h3>
         <p>${resort.area}<br>${resort.elevationFt.toLocaleString()} ft</p>
+        <button type="button" data-resort="${resort.id}">View in 3D</button>
       </header>
       ${renderResortReport(resort)}
       <section class="forecast">
@@ -121,12 +142,14 @@ function renderResort(resort) {
 }
 
 function renderHero(resort) {
-  if (!resort) return;
+  const now = document.getElementById("hero-now");
+  if (!resort) return now.replaceChildren();
   const report = resort.resortReport;
-  document.getElementById("hero-now").innerHTML = [
-    ["Summit depth", formatIn(report?.summitDepthIn)],
-    [`Last 24 hours${report?.stale ? " (stale)" : ""}`, formatIn(report?.snowfall24hIn?.summit)],
-    ["Temperature", formatTemp(resort.temperatureF).replace("°", "<sup>°</sup>")],
+  const { depth, snowfall: [label, key] } = heroReadings[resort.id];
+  now.innerHTML = [
+    ["Summit depth", formatIn(report?.[depth])],
+    [`${label}${report?.stale ? " (stale)" : ""}`, formatIn(report?.snowfall24hIn?.[key])],
+    ["Temperature", formatTemp(resort.temperatureF)],
   ].map(([label, value]) => `<div><dd>${value}</dd><dt>${label}</dt></div>`).join("");
 }
 
@@ -140,7 +163,8 @@ async function load() {
     if (!res.ok) throw new Error(`Unable to load snapshot (HTTP ${res.status}).`);
     const data = await res.json();
     grid.innerHTML = data.resorts.map(renderResort).join("");
-    renderHero(data.resorts.find(resort => resort.id === "bogus-basin"));
+    snapshot = data;
+    renderHero(data.resorts.find(resort => resort.id === document.documentElement.dataset.resort));
     const timestamp = new Date(data.updatedAt).toLocaleString(undefined, { timeZone: data.timezone, dateStyle: "medium", timeStyle: "short" });
     updated.textContent = `${data.stale ? "Showing last available data. " : ""}Updated ${timestamp} Mountain Time`;
     const links = data.sources.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.name}</a>`).join(" · ");
@@ -157,4 +181,15 @@ async function load() {
   }
 }
 
+document.addEventListener("click", e => {
+  const id = e.target.closest("[data-resort]:is(button)")?.dataset.resort;
+  if (!id) return;
+  showResort(id);
+  // Keep the choice in the address so it can be shared or reloaded.
+  history.replaceState(null, "", id === "bogus-basin" ? "/" : `/?mountain=${id}`);
+  document.querySelector(".hero").scrollIntoView();
+});
+
+const requested = new URLSearchParams(location.search).get("mountain");
+showResort(Object.hasOwn(resortReports, requested) ? requested : "bogus-basin");
 load();

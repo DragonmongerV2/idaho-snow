@@ -1,6 +1,6 @@
 # Idaho Snow
 
-Public dashboard for **Bogus Basin**, **Brundage**, and **Tamarack**, with an interactive 3D map of Bogus Basin. It shows current temperature, chance of snow, 24/48/72-hour snowfall, base depth, snowpack, and sunrise/sunset.
+Public dashboard for **Bogus Basin**, **Brundage**, and **Tamarack**, with an interactive 3D map of each mountain. It shows current temperature, chance of snow, 24/48/72-hour snowfall, base depth, snowpack, and sunrise/sunset.
 
 No weather API keys are required.
 
@@ -24,9 +24,10 @@ A Cloudflare Worker refreshes the snapshot at **6:00 AM and 1:00 PM Mountain Tim
 
 ## 3D map
 
-The Bogus Basin map is static: `public/map/bogus-basin.bin` holds the terrain and `bogus-basin.json` holds the runs, lifts, lodges and peaks. `public/map.js` draws it. Nothing is fetched from map providers when someone visits.
+The maps are static. For each resort, `public/map/<id>.bin` holds the terrain and `<id>.json` holds the runs, lifts, lodges and peaks. `public/map.js` draws it. Nothing is fetched from map providers when someone visits.
 
 - **Refresh the map data** (new runs, renamed lifts): set `RELEASE` in `scripts/build_map.py` to a current [Overture release](https://docs.overturemaps.org/release/latest/), then run `pip install numpy pillow pyarrow shapely` and `python scripts/build_map.py`.
+- **Link straight to a mountain**: add `?mountain=brundage` or `?mountain=tamarack` to the address.
 - **Update three.js**: change its version in `package.json`, then run `npm install` and `npm run vendor:three`. This rebuilds `public/vendor/three.js`.
 
 Runs, lifts and buildings come from OpenStreetMap contributors under the ODbL, so keep the credit in the page footer. Terrain is USGS 3DEP data from AWS Terrain Tiles. Night lighting and difficulty are as mapped in OpenStreetMap, not live status from the resort.
