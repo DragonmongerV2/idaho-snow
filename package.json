@@ -4,10 +4,13 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "vendor:three": "esbuild scripts/three-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=public/vendor/three.js"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.28.0"
   }
