@@ -1,6 +1,6 @@
 # Idaho Snow
 
-Public dashboard for **Bogus Basin**, **Brundage**, and **Tamarack**. It shows current temperature, chance of snow, 24/48/72-hour snowfall, base depth, snowpack, and sunrise/sunset.
+Public dashboard for **Bogus Basin**, **Brundage**, and **Tamarack**, with an interactive 3D map of Bogus Basin. It shows current temperature, chance of snow, 24/48/72-hour snowfall, base depth, snowpack, and sunrise/sunset.
 
 No weather API keys are required.
 
@@ -21,6 +21,15 @@ Nearby SNOTEL stations:
 - Tamarack → Long Valley (1016), 4,890 ft
 
 A Cloudflare Worker refreshes the snapshot at **6:00 AM and 1:00 PM Mountain Time** (or on the next visit if a refresh is due). A SQLite-backed Durable Object stores the last successful snapshot. If Open-Meteo is unavailable, the dashboard shows the saved snapshot and its original timestamp, or a temporary-unavailability message if no snapshot has been saved yet. Visitors do not hit the weather APIs directly. The Wrangler configuration declares the storage binding and migration; no manual binding setup is needed for a Wrangler deployment.
+
+## 3D map
+
+The Bogus Basin map is static: `public/map/bogus-basin.bin` holds the terrain and `bogus-basin.json` holds the runs, lifts, lodges and peaks. `public/map.js` draws it. Nothing is fetched from map providers when someone visits.
+
+- **Refresh the map data** (new runs, renamed lifts): set `RELEASE` in `scripts/build_map.py` to a current [Overture release](https://docs.overturemaps.org/release/latest/), then run `pip install numpy pillow pyarrow shapely` and `python scripts/build_map.py`.
+- **Update three.js**: change its version in `package.json`, then run `npm install` and `npm run vendor:three`. This rebuilds `public/vendor/three.js`.
+
+Runs, lifts and buildings come from OpenStreetMap contributors under the ODbL, so keep the credit in the page footer. Terrain is USGS 3DEP data from AWS Terrain Tiles. Night lighting and difficulty are as mapped in OpenStreetMap, not live status from the resort.
 
 ## Run locally
 
