@@ -128,18 +128,16 @@ h4 + dl:not(.big, .frieze) { margin-top: 8px; }
 .note { color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
 .note.stale { color: #ffc36b; }
 
-.frieze { display: flex; margin: 14px 0 18px; padding-bottom: 14px; background: #050505; }
-.stake { flex: 1 1 0; text-align: center; }
-.stake svg { display: block; width: 100%; max-width: 150px; margin: 0 auto; }
+.frieze { display: flex; justify-content: space-between; margin: 14px 0 18px; }
+.stake { flex: 1 1 0; max-width: 170px; text-align: center; }
+.stake svg { display: block; width: 100%; }
 .stake span { display: block; margin-top: 10px; font: 400 clamp(1.6rem, 2vw, 2rem)/1 var(--display); }
 .stake dt { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
-.stake text { font: 500 11px Jost, sans-serif; fill: #b9bcc0; }
+.stake text { font: 500 11px Jost, sans-serif; fill: var(--sand); }
 .stake.is-unknown svg { opacity: 0.4; }
 .stake-defs { position: absolute; }
-.lens { fill: url(#stake-lens); stroke: #0b0b0c; stroke-width: 0.8; }
-.tick { stroke: #08090a; stroke-width: 1.1; }
-.leader { stroke: #6d7073; stroke-width: 0.7; }
-.sketch { fill: none; stroke: #ff4034; stroke-width: 0.45; }
+.leader { stroke: var(--sand); stroke-width: 0.7; }
+.level { stroke: #fffaf0; stroke-width: 1.2; }
 
 .error { padding: 40px var(--gutter); color: #ff8f86; border-block: 1px solid var(--line); }
 footer { padding: 32px var(--gutter) 48px; color: var(--muted); font-size: 0.95rem; display: grid; gap: 8px; }

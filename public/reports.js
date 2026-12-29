@@ -1,4 +1,4 @@
-const STAKE_IN = 12; // Top mark on the snow stake. Deeper forecasts bury it.
+const STAKE_IN = 12; // Top mark on the snow stake. Deeper forecasts fill it completely.
 
 function formatIn(value) {
   return Number.isFinite(value) ? `${value}″` : "—";
@@ -91,60 +91,48 @@ function renderResortReport({ id, resortReport: report }) {
   `;
 }
 
-// Shared by every stake: cast metal, wind-packed snow lit from the upper left, and a fade into the dark.
+// A snow stake drawn as a leaded-glass window, after Frank Lloyd Wright. One pane up the middle is one inch.
+const stakeY = inches => 142 - inches * 9;
+const stakeInches = Array.from({ length: STAKE_IN }, (_, i) => i + 1);
+const stakeLabels = stakeInches.filter(inch => inch % 3 === 0);
+
+// Shared by every stake: the dark glass, the snow-filled glass, and the colored squares and leading over both.
 const stakeDefs = `
   <svg class="stake-defs" width="0" height="0" aria-hidden="true">
-    <linearGradient id="stake-metal">
-      <stop offset="0" stop-color="#17181a"/><stop offset=".14" stop-color="#85888c"/><stop offset=".3" stop-color="#f2f4f5"/>
-      <stop offset=".42" stop-color="#a4a7ab"/><stop offset=".68" stop-color="#3c3e41"/><stop offset=".88" stop-color="#9da0a4"/><stop offset="1" stop-color="#1d1e20"/>
-    </linearGradient>
-    <linearGradient id="stake-lens" x2="1" y2="1">
-      <stop offset="0" stop-color="#8b8f94"/><stop offset=".45" stop-color="#1b1c1e"/><stop offset="1" stop-color="#050505"/>
-    </linearGradient>
-    <linearGradient id="stake-shade" x2="0" y2="1">
-      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".8" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#050505"/>
-    </linearGradient>
-    <linearGradient id="stake-snow" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="150">
-      <stop offset="0" stop-color="#fff"/><stop offset=".05" stop-color="#e8edf0"/><stop offset=".2" stop-color="#939da5"/><stop offset=".5" stop-color="#3a4147"/><stop offset="1" stop-color="#0c0d0f"/>
-    </linearGradient>
-    <linearGradient id="stake-edge">
-      <stop offset="0" stop-color="#000"/><stop offset=".22" stop-color="#fff"/><stop offset=".78" stop-color="#fff"/><stop offset="1" stop-color="#000"/>
-    </linearGradient>
-    <mask id="stake-fade" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="160"><rect width="100" height="160" fill="url(#stake-edge)"/></mask>
-    <filter id="stake-grain" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency=".16 .3" numOctaves="4" seed="7"/>
-      <feDiffuseLighting surfaceScale=".4" diffuseConstant="1.18" lighting-color="#fff" result="light"><feDistantLight azimuth="235" elevation="58"/></feDiffuseLighting>
-      <feBlend in="SourceGraphic" in2="light" mode="multiply"/>
-      <feComposite in2="SourceAlpha" operator="in"/>
-    </filter>
+    <linearGradient id="stake-dark" x2="0" y2="1"><stop offset="0" stop-color="#4b3f27"/><stop offset=".55" stop-color="#3a3423"/><stop offset="1" stop-color="#262a24"/></linearGradient>
+    <linearGradient id="stake-amber" x2="0" y2="1"><stop offset="0" stop-color="#9a6420"/><stop offset="1" stop-color="#5c3a16"/></linearGradient>
+    <linearGradient id="stake-opal" x2=".5" y2="1"><stop offset="0" stop-color="#fffaf0"/><stop offset=".5" stop-color="#ece2d2"/><stop offset="1" stop-color="#cdbda8"/></linearGradient>
+    <symbol id="stake-empty" viewBox="0 0 92 160">
+      <path fill="url(#stake-dark)" d="M3 8H65V150H3Z"/>
+      <path fill="url(#stake-amber)" d="M3 8H24V34L13.5 48L3 34ZM65 8H44V34L54.5 48L65 34Z"/>
+      <path fill="#d9a04a" opacity=".16" d="${stakeInches.filter(inch => inch % 2).map(inch => `M24 ${stakeY(inch)}h20v9h-20Z`).join("")}"/>
+    </symbol>
+    <symbol id="stake-full" viewBox="0 0 92 160">
+      <path fill="url(#stake-opal)" d="M3 8H65V150H3Z"/>
+      <path fill="#a8967c" opacity=".26" d="M8 40.7L13.5 48V150H8ZM54.5 48L60 40.7V150H54.5Z${stakeInches.filter(inch => inch % 2).map(inch => `M24 ${stakeY(inch)}h20v9h-20Z`).join("")}"/>
+    </symbol>
+    <symbol id="stake-lead" viewBox="0 0 92 160">
+      <path fill="#b5301c" d="${stakeLabels.map(inch => `M24 ${stakeY(inch)}h5v9h-5Z`).join("")}"/>
+      <path fill="#d18a28" d="${stakeLabels.map(inch => `M39 ${stakeY(inch)}h5v9h-5Z`).join("")}"/>
+      <path fill="none" stroke="#0f0a07" stroke-width="1.1" d="M24 8V150M44 8V150M8 41V150M13.5 28V150M19 41V150M49 41V150M54.5 28V150M60 41V150M3 34L13.5 48L24 34M44 34L54.5 48L65 34M3 24L13.5 38L24 24M44 24L54.5 38L65 24M3 14L13.5 28L24 14M44 14L54.5 28L65 14M3 142H65${stakeInches.map(inch => `M24 ${stakeY(inch)}H44`).join("")}${stakeLabels.map(inch => `M29 ${stakeY(inch)}v9M39 ${stakeY(inch)}v9`).join("")}"/>
+      <path fill="none" stroke="#0f0a07" stroke-width="2.4" d="M3 8H65V150H3Z"/>
+      <path fill="none" stroke="#9a7350" stroke-width=".9" d="M1.4 6.4H66.6V151.6H1.4Z"/>
+    </symbol>
   </svg>`;
 
-// A machined stake like the ones resorts point a webcam at, with snow up to the forecast.
 function stake(hours, inches) {
   const known = Number.isFinite(inches);
-  const y = depth => 142 - depth * 9;
-  // Numbers the snow would touch are left off, so none is cut in half.
-  const marks = Array.from({ length: STAKE_IN }, (_, i) => i + 1).map(inch => inch % 3
-    ? `<path class="tick" d="M44 ${y(inch)}h5"/>`
-    : `<path class="tick" d="M43.6 ${y(inch)}h12.8"/>${inches > inch - 0.7 ? "" : `<path class="leader" d="M61 ${y(inch)}h7"/><text x="71" y="${y(inch) + 4}">${inch}</text>`}`).join("");
-  // The head stands about 3 inches above the top mark. Anything deeper covers it.
-  const level = known ? y(Math.max(0, Math.min(inches, STAKE_IN + 3.3))) : 0;
+  const level = inches > STAKE_IN ? 8 : stakeY(inches);
+  const whole = 'width="92" height="160"';
   return `
     <div class="stake${known ? "" : " is-unknown"}">
       <dd>
-        <svg viewBox="0 -4 100 164" aria-hidden="true">
-          <g>
-            <path fill="url(#stake-metal)" d="M50 5C60 5 67 9.5 67 16C67 23 57.5 22 56.3 33L57 160H43L43.7 33C42.5 22 33 23 33 16C33 9.5 40 5 50 5Z"/>
-            <path fill="url(#stake-shade)" d="M43.7 33H56.3L57 160H43Z"/>
-            <ellipse class="lens" cx="50" cy="15" rx="12.5" ry="6.8"/>
-            ${marks}
-          </g>
-          ${inches > 0 ? `<g mask="url(#stake-fade)">
-            <path transform="translate(0 ${level})" fill="url(#stake-snow)" filter="url(#stake-grain)" d="M0 4C14 3 28 -1.5 43 0Q50 1.5 57 0C70 -2 84 2 100 1V160H0Z"/>
-          </g>` : ""}
-          ${known ? `<g class="sketch" transform="translate(50 ${level})">
-            <path d="M-46 .4L45 -.5"/><ellipse rx="27" ry="4.6"/><ellipse rx="29" ry="4" transform="rotate(-2)"/><ellipse cx="1" rx="25.5" ry="5.3" transform="rotate(1.5)"/>
-          </g>` : ""}
+        <svg viewBox="-23 5 114 148" aria-hidden="true">
+          <use href="#stake-empty" ${whole}/>
+          ${inches > 0 ? `<svg y="${level}" width="92" height="${160 - level}" viewBox="0 ${level} 92 ${160 - level}"><use href="#stake-full" ${whole}/></svg>` : ""}
+          <use href="#stake-lead" ${whole}/>
+          ${inches > 0 && inches <= STAKE_IN ? `<path class="level" d="M0 ${level}H68"/>` : ""}
+          ${stakeLabels.map(inch => `<path class="leader" d="M68 ${stakeY(inch)}h5"/><text x="76" y="${stakeY(inch) + 4}">${inch}</text>`).join("")}
         </svg>
         <span>${formatIn(inches)}</span>
       </dd>
@@ -167,7 +155,7 @@ function renderResort(resort) {
         <h4>Forecast snowfall</h4>
         <dl class="frieze">${[24, 48, 72].map(hours => stake(hours, resort.snowfallIn?.[`h${hours}`])).join("")}</dl>
         <dl>${row("Chance of snow, next 24 hours", Number.isFinite(chance) ? `${chance}%` : "—")}</dl>
-        <p class="note">Stakes are marked to ${STAKE_IN}″. A bigger storm buries them.</p>
+        <p class="note">White glass shows the snow, up to ${STAKE_IN}″. A bigger storm fills the whole window.</p>
       </section>
       <section class="conditions">
         <h4>Conditions</h4>
