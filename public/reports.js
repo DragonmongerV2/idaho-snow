@@ -95,68 +95,40 @@ function renderResortReport({ id, resortReport: report }) {
 }
 
 const PERIODS = [24, 48, 72];
-const SCENE = { width: 420, height: 230, ground: 214, top: 34 }; // The stake view, in SVG units.
+const SCENE = { width: 120, height: 210, ground: 206, top: 26 }; // One stake's box, in SVG units.
 
 function stakeHeight(resorts) {
   const most = Math.max(0, ...resorts.flatMap(r => PERIODS.map(h => r.snowfallIn?.[`h${h}`])).filter(Number.isFinite));
   return Math.max(1, Math.ceil(most / STAKE_STEP_IN)) * STAKE_STEP_IN;
 }
 
-// Three marked stakes in one snowfield, like a resort's snow-stake webcam.
-// The surface meets each stake at exactly its forecast; between stakes it is only drawn smoothly.
+// A marked stake in its own box, like a resort's snow-stake webcam. The snow meets it at the forecast.
 function stakeScene(id, inches, full) {
   const { width, height, ground, top } = SCENE;
-  const column = width / inches.length;
+  const centre = width / 2;
   const y = value => ground - value / full * (ground - top);
-  const centre = i => column * (i + 0.5);
-  const known = inches.map(Number.isFinite);
-  const ease = t => t * t * (3 - 2 * t);
+  const known = Number.isFinite(inches);
 
-  // Snow height at x, or null beside a missing forecast, where the drift tapers away.
-  function surface(x) {
-    const at = x / column - 0.5;
-    const left = Math.floor(at), t = at - left;
-    const a = known[left] ? inches[left] : null, b = known[left + 1] ? inches[left + 1] : null;
-    if (a !== null && b !== null) return a + (b - a) * ease(t);
-    if (left < 0) return b;
-    if (left + 1 >= inches.length) return a;
-    if (a !== null && t < 0.5) return a * ease(1 - t * 2);
-    if (b !== null && t > 0.5) return b * ease(t * 2 - 1);
-    return null;
-  }
-  const drifts = [];
-  let drift = null;
-  for (let x = 0; x <= width; x += 5) {
-    const value = surface(x);
-    if (value === null) { drift = null; continue; }
-    if (!drift) drifts.push(drift = []);
-    // Wind ripples, still at every stake and too small to read as snow.
-    const ripple = Math.min(value / full * 10, 1) * 1.6 * Math.sin((x / column - 0.5) * Math.PI) * Math.sin(x / 13);
-    drift.push(`${x} ${(y(value) + ripple).toFixed(1)}`);
-  }
-  const crest = drifts.map(points => `M${points.join("L")}`).join("");
-  const snow = drifts.map(points => `M${points[0].split(" ")[0]} ${height}L${points.join("L")}V${height}Z`).join("");
+  // Gentle wind ripples, level at the stake and too small to read as snow.
+  const size = known ? Math.min(inches / full * 10, 1) * 2.4 : 0;
+  const crest = known ? "M" + Array.from({ length: width / 4 + 1 }, (_, i) => {
+    const away = (i * 4 - centre) / centre;
+    return `${i * 4} ${(y(inches) + size * away * Math.sin(away * 2.6 + 0.6)).toFixed(1)}`;
+  }).join("L") : "";
+  const snow = `${crest}V${height}H0Z`;
 
   const marks = Array.from({ length: full - 1 }, (_, i) => i + 1)
     .filter(inch => full <= 24 || inch % 3 === 0)
-    .map(inch => `<path d="M-5 ${y(inch)}h${inch % 6 === 0 ? 10 : inch % 3 === 0 ? 6 : 3}"/>`).join("");
-  const stakes = inches.map((value, i) => `
-    <g transform="translate(${centre(i)} 0)"${known[i] ? "" : ' opacity="0.28"'}>
-      <rect x="-5" y="${top - 9}" width="10" height="${ground - top + 9}" rx="2" fill="url(#${id}-metal)"/>
-      <path d="M-5 ${top}v-7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v7z" fill="url(#${id}-cap)"/>
-      <g stroke="#1a110d" stroke-width=".9">${marks}</g>
-    </g>`).join("");
-  const shadows = inches.map((value, i) => known[i] && value > 0
-    ? `<path d="M${centre(i) - 5} ${y(value) - 3}h10l30 34h-16z"/>` : "").join("");
+    .map(inch => `<path d="M${centre - 5} ${y(inch)}h${inch % 6 === 0 ? 10 : inch % 3 === 0 ? 6 : 3}"/>`).join("");
 
   return `
     <svg viewBox="0 0 ${width} ${height}" aria-hidden="true">
       <defs>
-        <linearGradient id="${id}-sky" x2="0" y2="1"><stop stop-color="#251812"/><stop offset="1" stop-color="#40241a"/></linearGradient>
+        <linearGradient id="${id}-sky" x2="0" y2="1"><stop stop-color="#33211a"/><stop offset="1" stop-color="#57291a"/></linearGradient>
         <linearGradient id="${id}-metal"><stop stop-color="#8a705b"/><stop offset=".28" stop-color="#fff6e6"/><stop offset=".6" stop-color="#d9b999"/><stop offset="1" stop-color="#4f3829"/></linearGradient>
         <linearGradient id="${id}-cap"><stop stop-color="#7d2616"/><stop offset=".3" stop-color="#d9553f"/><stop offset=".6" stop-color="#a93220"/><stop offset="1" stop-color="#4d150c"/></linearGradient>
         <linearGradient id="${id}-snow" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${height}"><stop stop-color="#fffaf1"/><stop offset=".5" stop-color="#f3eadf"/><stop offset="1" stop-color="#cdb9a6"/></linearGradient>
-        <clipPath id="${id}-drift"><path d="${snow}"/></clipPath>
+        <clipPath id="${id}-drift"><path d="${known ? snow : ""}"/></clipPath>
         <filter id="${id}-grain" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
           <feTurbulence type="fractalNoise" baseFrequency=".022 .07" numOctaves="5" seed="4"/>
           <feDiffuseLighting surfaceScale="1.5" lighting-color="#fff" result="light"><feDistantLight azimuth="235" elevation="58"/></feDiffuseLighting>
@@ -165,19 +137,25 @@ function stakeScene(id, inches, full) {
         </filter>
         <filter id="${id}-soft"><feGaussianBlur stdDeviation="2.4"/></filter>
       </defs>
-      <path d="M0 0H${width}V${ground}H0Z" fill="url(#${id}-sky)"/>
-      <path d="M0 ${ground}H${width}V${height}H0Z" fill="#33211a"/>
-      ${stakes}
-      <path d="${snow}" fill="url(#${id}-snow)" filter="url(#${id}-grain)"/>
-      <g clip-path="url(#${id}-drift)"><g fill="#533a2d" opacity=".34" filter="url(#${id}-soft)">${shadows}</g></g>
-      <path d="${crest}" fill="none" stroke="#fffaf1" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M0 0H${width}V${height}H0Z" fill="url(#${id}-sky)"/>
+      <path d="M0 ${ground}H${width}V${height}H0Z" fill="#1a110d" opacity=".55"/>
+      <g${known ? "" : ' opacity="0.3"'}>
+        <rect x="${centre - 5}" y="${top - 9}" width="10" height="${ground - top + 9}" rx="2" fill="url(#${id}-metal)"/>
+        <path d="M${centre - 5} ${top}v-7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v7z" fill="url(#${id}-cap)"/>
+        <g stroke="#1a110d" stroke-width=".9">${marks}</g>
+      </g>
+      ${inches > 0 ? `
+        <path d="${snow}" fill="url(#${id}-snow)" filter="url(#${id}-grain)"/>
+        <g clip-path="url(#${id}-drift)"><path d="M${centre - 5} ${y(inches) - 3}h10l30 34h-16z" fill="#533a2d" opacity=".34" filter="url(#${id}-soft)"/></g>
+        <path d="${crest}" fill="none" stroke="#fffaf1" stroke-width="1.2" stroke-linejoin="round"/>` : ""}
     </svg>`;
 }
 
 function renderResort(resort, full) {
   const chance = resort.chanceOfSnowPct;
   const inches = PERIODS.map(hours => resort.snowfallIn?.[`h${hours}`]);
-  const scale = [1, 0.5].map(part => `<span style="top:${(SCENE.ground - part * (SCENE.ground - SCENE.top)) / SCENE.height * 100}%"><b>${full * part}″</b></span>`).join("");
+  const { ground, top, height } = SCENE;
+  const scale = [1, 0.5].map(part => `<b style="top:${(ground - part * (ground - top)) / height * 100}%">${full * part}″</b>`).join("");
   return `
     <article class="resort" id="${resort.id}">
       <header>
@@ -187,8 +165,12 @@ function renderResort(resort, full) {
       ${renderResortReport(resort)}
       <section class="forecast">
         <h4>Forecast snowfall</h4>
-        <dl class="totals">${inches.map((value, i) => `<div><dt>Next ${PERIODS[i]} hours</dt><dd>${formatIn(value)}</dd></div>`).join("")}</dl>
-        <div class="scene">${stakeScene(resort.id, inches, full)}<div class="scale" aria-hidden="true">${scale}</div></div>
+        <dl class="stakes">${inches.map((value, i) => `
+          <div class="stake">
+            <dt>Next ${PERIODS[i]} hours</dt>
+            <dd>${formatIn(value)}</dd>
+            <dd class="scene" aria-hidden="true">${stakeScene(`${resort.id}-${PERIODS[i]}`, value, full)}${scale}</dd>
+          </div>`).join("")}</dl>
       </section>
       <section class="conditions">
         <dl>

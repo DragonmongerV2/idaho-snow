@@ -5,7 +5,7 @@ import worker from "../src/worker.js";
 import { bogus, brundage, tamarack } from "./fixtures.js";
 
 const morning = "2026-12-22T13:00:00Z"; // 6 AM MST
-const afternoon = "2026-12-22T20:00:00Z"; // 1 PM MST
+const nextHour = "2026-12-22T14:00:00Z";
 const store = () => env.SNAPSHOTS.getByName("idaho-snow");
 const snapshot = () => exports.default.fetch("https://example.com/api/snapshot");
 const forecast = { current: { time: "2026-12-22T06:00", temperature_2m: 14 }, hourly: { time: ["2026-12-22T06:00"], snowfall: [0] } };
@@ -70,7 +70,7 @@ it("stores both unavailable and stale failures, then retries each resort next sl
   });
   const previous = { summitDepthIn: 30, midDepthIn: 21, snowfall24hIn: { summit: 4, mid: 0 }, reportedAt: "21 Dec 2026 at 1:00 PM", stale: false };
   await runInDurableObject(store(), async (_, state) => {
-    await state.storage.put("tamarack-report", { slot: "2026-12-21/13", report: previous });
+    await state.storage.put("tamarack-report", { slot: "2026-12-21T20", report: previous });
   });
   const first = await getSnapshot();
   expect(first.resorts[0].resortReport).toBeNull();
@@ -81,7 +81,7 @@ it("stores both unavailable and stale failures, then retries each resort next sl
   offline = false;
   expect(await getSnapshot()).toEqual(first);
   expect(resorts.map(attempts)).toEqual([1, 1, 1]);
-  vi.setSystemTime(new Date(afternoon));
+  vi.setSystemTime(new Date(nextHour));
   const next = await getSnapshot();
   expect(next.resorts[0].resortReport).toMatchObject({ summitDepthIn: 0, stale: false });
   expect(next.resorts[2].resortReport).toMatchObject({ summitDepthIn: 34, stale: false });
@@ -92,7 +92,7 @@ it("serves fresh resort depths even with stale weather and old cached depth fiel
   const attempts = mockUpstreams({ "api.open-meteo.com": () => new Response(null, { status: 503 }) });
   const updatedAt = "2026-12-21T20:00:00.000Z";
   await runInDurableObject(store(), async (_, state) => {
-    await state.storage.put("latest", { slot: "2026-12-21/13", snapshot: {
+    await state.storage.put("latest", { slot: "2026-12-21T20", snapshot: {
       updatedAt, resorts: [{ id: "bogus-basin", baseDepthIn: 99 }],
     } });
   });
@@ -112,27 +112,38 @@ it("returns 503 when the forecast fails and no weather snapshot has been saved",
   expect(await response.json()).toEqual({ error: "Weather data temporarily unavailable." });
 });
 
-it.each([
-  ["winter", "2026-12-22", 13, 20],
-  ["summer", "2026-07-22", 12, 19],
-])("refreshes at 6 AM and 1 PM Mountain Time in %s, not before", async (_, day, am, pm) => {
+it("refreshes once each hour, overnight included, however many visits there are", async () => {
   const attempts = mockUpstreams();
-  const at = (hour, minute) => vi.setSystemTime(new Date(`${day}T${hour}:${minute}:00Z`));
-  const tick = () => worker.scheduled({}, env);
-  const counts = () => resorts.map(attempts);
-  at(am - 1, "59");
-  await tick();
-  expect(counts()).toEqual([0, 0, 0]);
-  await getSnapshot(); // Before 6 AM, visitors use the previous day's afternoon slot.
-  at(am, "00");
-  await tick();
-  expect(counts()).toEqual([2, 2, 2]);
-  at(pm - 1, "59");
-  await tick();
+  const hosts = Object.keys(fixtures);
+  const counts = () => hosts.map(attempts);
+  const each = n => hosts.map(() => n);
+  const at = time => vi.setSystemTime(new Date(`2026-12-22T${time}:00Z`));
+  at("08:00"); // 1 AM MST
+  await worker.scheduled({}, env);
+  expect(counts()).toEqual(each(1));
+  at("08:59");
+  await worker.scheduled({}, env);
   await getSnapshot();
-  expect(counts()).toEqual([2, 2, 2]);
-  at(pm, "00");
-  await tick();
+  expect(counts()).toEqual(each(1));
+  at("09:00");
+  await worker.scheduled({}, env);
   await getSnapshot();
-  expect(counts()).toEqual([3, 3, 3]);
+  expect(counts()).toEqual(each(2));
+  at("10:05"); // A visit catches up if the scheduled run was missed.
+  await getSnapshot();
+  expect(counts()).toEqual(each(3));
+});
+
+it("recovers from a failed resort report within the hour that follows", async () => {
+  let offline = false;
+  mockUpstreams({ "bogusbasin.org": () => offline ? new Response(null, { status: 503 }) : new Response(bogus()) });
+  const report = async time => {
+    vi.setSystemTime(new Date(`2026-12-22T${time}:00Z`));
+    return (await getSnapshot()).resorts[0].resortReport;
+  };
+  expect(await report("20:00")).toMatchObject({ summitDepthIn: 18, stale: false });
+  offline = true;
+  expect(await report("21:00")).toMatchObject({ summitDepthIn: 18, stale: true });
+  offline = false;
+  expect(await report("22:00")).toMatchObject({ summitDepthIn: 18, stale: false });
 });
