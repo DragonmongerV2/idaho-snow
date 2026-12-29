@@ -13,6 +13,6 @@ bindings = [{ name = "SNAPSHOTS", class_name = "SnapshotStore" }]
 tag = "snapshot-store-v1"
 new_sqlite_classes = ["SnapshotStore"]
 
-# Hourly tick; the worker only pulls data at 6:00 AM and 1:00 PM America/Denver.
+# Refreshes all snow and weather data at the top of every hour.
 [triggers]
 crons = ["0 * * * *"]

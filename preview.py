@@ -186,7 +186,7 @@ def build_snapshot() -> dict:
     return {
         "updatedAt": datetime.now(timezone.utc).isoformat(),
         "timezone": TZ_NAME,
-        "refreshHours": [6, 13],
+        "refreshMinutes": 60,
         "sources": [
             {"name": "Open-Meteo", "url": "https://open-meteo.com/"},
             {"name": "USDA SNOTEL", "url": "https://www.nrcs.usda.gov/"},

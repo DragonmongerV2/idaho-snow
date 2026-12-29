@@ -33,23 +33,11 @@ const RESORTS = [
 
 const TZ_NAME = "America/Denver";
 const SNAPSHOT_KEY = "latest";
-const REFRESH_HOURS = [6, 13];
 const FAILURE_COOLDOWN_MS = 60_000;
-const LOCAL_CLOCK = new Intl.DateTimeFormat("en-US", {
-  timeZone: TZ_NAME, year: "numeric", month: "2-digit", day: "2-digit",
-  hour: "2-digit", hourCycle: "h23",
-});
 
-function refreshSlot(date) {
-  const parts = Object.fromEntries(LOCAL_CLOCK.formatToParts(date).map(({ type, value }) => [type, value]));
-  const hour = Number(parts.hour);
-  if (hour < REFRESH_HOURS[0]) {
-    // Before 6 AM, eight hours back is in the previous day's afternoon/evening slot.
-    return refreshSlot(new Date(date.getTime() - 8 * 3_600_000));
-  }
-  const slot = hour < REFRESH_HOURS[1] ? REFRESH_HOURS[0] : REFRESH_HOURS[1];
-  return `${parts.year}-${parts.month}-${parts.day}/${slot}`;
-}
+// Data is fetched at most once per clock hour, for example "2026-12-22T13".
+const refreshSlot = date => date.toISOString().slice(0, 13);
+
 const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
 
 function mountainDate(offsetDays = 0) {
@@ -63,15 +51,6 @@ function mountainDate(offsetDays = 0) {
   const parts = fmt.formatToParts(d);
   const get = (type) => parts.find((p) => p.type === type).value;
   return `${get("year")}-${get("month")}-${get("day")}`;
-}
-
-function mountainHour() {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: TZ_NAME,
-    hour: "numeric",
-    hour12: false,
-  });
-  return parseInt(fmt.formatToParts(new Date()).find((p) => p.type === "hour").value, 10);
 }
 
 async function fetchJson(url, { retry525 = false } = {}) {
@@ -219,7 +198,7 @@ async function buildSnapshot() {
   return {
     updatedAt: new Date().toISOString(),
     timezone: TZ_NAME,
-    refreshHours: [6, 13],
+    refreshMinutes: 60,
     sources: [
       { name: "Open-Meteo", url: "https://open-meteo.com/" },
       { name: "USDA SNOTEL", url: "https://www.nrcs.usda.gov/" },
@@ -317,7 +296,6 @@ export default {
   },
 
   async scheduled(controller, env) {
-    if (!REFRESH_HOURS.includes(mountainHour())) return;
     await snapshotStore(env).getSnapshot();
   },
 };
