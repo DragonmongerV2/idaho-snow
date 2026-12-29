@@ -1,4 +1,4 @@
-const PORTHOLE_FULL_IN = 12; // Forecast snowfall that fills a porthole.
+const STAKE_IN = 12; // Height of the snow stake. Deeper forecasts bury it.
 
 function formatIn(value) {
   return Number.isFinite(value) ? `${value}″` : "—";
@@ -91,18 +91,25 @@ function renderResortReport({ id, resortReport: report }) {
   `;
 }
 
-// A round window that fills with light as the forecast grows.
-function porthole(id, hours, inches) {
-  const fill = Number.isFinite(inches) ? Math.min(inches / PORTHOLE_FULL_IN, 1) : 0;
-  const level = 92 - fill * 84;
+// A marked stake like the ones resorts point a webcam at, with snow up to the forecast.
+function stake(hours, inches) {
+  const known = Number.isFinite(inches);
+  const y = depth => 132 - depth * 9;
+  const marks = Array.from({ length: STAKE_IN - 1 }, (_, i) => i + 1).map(inch => inch % 3
+    ? `<path class="tick" d="M37 ${y(inch)}h7"/>`
+    : `<path class="tick" d="M37 ${y(inch)}h11"/><text x="61" y="${y(inch) - 1}">${inch}</text>`).join("");
+  // Past the top of the stake, the snow stops just above it.
+  const level = known ? y(Math.min(inches, STAKE_IN + 0.8)) : 0;
   return `
-    <div class="porthole">
+    <div class="stake${known ? "" : " is-unknown"}">
       <dd>
-        <svg viewBox="0 0 100 100" aria-hidden="true">
-          <clipPath id="${id}-${hours}"><circle cx="50" cy="50" r="42"/></clipPath>
-          <circle class="glass" cx="50" cy="50" r="42"/>
-          ${fill ? `<path class="fill" clip-path="url(#${id}-${hours})" d="M0 ${level}Q25 ${level - 5} 50 ${level}T100 ${level}V100H0Z"/>` : ""}
-          <circle class="rim" cx="50" cy="50" r="45"/>
+        <svg viewBox="0 0 100 146" aria-hidden="true">
+          <rect class="sky" width="100" height="150"/>
+          <path class="ground" d="M0 132H100V150H0Z"/>
+          <rect class="board" x="37" y="${y(STAKE_IN)}" width="26" height="${STAKE_IN * 9 + 4}"/>
+          <rect class="cap" x="37" y="${y(STAKE_IN)}" width="26" height="5"/>
+          ${marks}
+          ${inches > 0 ? `<path class="snow" d="M0 ${level + 2}Q20 ${level - 2} 37 ${level}H63Q82 ${level + 1} 100 ${level - 2}V150H0Z"/><path class="drift" d="M0 ${level + 16}Q30 ${level + 5} 58 ${level + 13}T100 ${level + 11}V150H0Z"/>` : ""}
         </svg>
         <span>${formatIn(inches)}</span>
       </dd>
@@ -123,9 +130,9 @@ function renderResort(resort) {
       ${renderResortReport(resort)}
       <section class="forecast">
         <h4>Forecast snowfall</h4>
-        <dl class="frieze">${[24, 48, 72].map(hours => porthole(resort.id, hours, resort.snowfallIn?.[`h${hours}`])).join('<i aria-hidden="true"></i>')}</dl>
+        <dl class="frieze">${[24, 48, 72].map(hours => stake(hours, resort.snowfallIn?.[`h${hours}`])).join('<i aria-hidden="true"></i>')}</dl>
         <dl>${row("Chance of snow, next 24 hours", Number.isFinite(chance) ? `${chance}%` : "—")}</dl>
-        <p class="note">A window is full at ${PORTHOLE_FULL_IN}″.</p>
+        <p class="note">Each stake is ${STAKE_IN}″ tall. More snow than that buries it.</p>
       </section>
       <section class="conditions">
         <h4>Conditions</h4>

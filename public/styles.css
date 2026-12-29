@@ -129,14 +129,19 @@ h4 + dl:not(.big, .frieze) { margin-top: 8px; }
 .note.stale { color: #ffc36b; }
 
 .frieze { display: flex; align-items: flex-start; justify-content: space-between; margin: 14px 0 18px; }
-.porthole { flex: 1 1 0; max-width: 130px; text-align: center; }
-.porthole dd { position: relative; }
-.porthole svg { display: block; width: 100%; }
-.porthole span { position: absolute; inset: 0; display: grid; place-items: center; font: 400 clamp(1.35rem, 1.9vw, 1.9rem)/1 var(--display); text-shadow: 0 0 5px #1a0d08, 0 0 2px #1a0d08; }
-.porthole dt { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
-.glass { fill: #122a2c; }
-.fill { fill: #c9691c; }
-.rim { fill: none; stroke: var(--sand); stroke-width: 2.5; }
+.stake { flex: 1 1 0; max-width: 130px; text-align: center; }
+.stake svg { display: block; width: 100%; border: 2px solid var(--sand); }
+.stake span { display: block; margin-top: 8px; font: 400 clamp(1.6rem, 2vw, 2rem)/1 var(--display); }
+.stake dt { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+.stake text { font: 600 12px Jost, sans-serif; text-anchor: end; fill: #24140c; }
+.stake.is-unknown svg { opacity: 0.45; }
+.sky { fill: #17383b; }
+.ground { fill: #4a3022; }
+.board { fill: #f0dfc0; }
+.cap { fill: var(--red); }
+.tick { stroke: #24140c; stroke-width: 1.5; }
+.snow { fill: #fbfaf6; }
+.drift { fill: #dfe6e6; }
 .frieze > i { flex: none; width: 14px; height: 11px; margin-top: 14px; background: var(--red); clip-path: polygon(0 0, 100% 0, 50% 100%); }
 
 .error { padding: 40px var(--gutter); color: #ff8f86; border-block: 1px solid var(--line); }
