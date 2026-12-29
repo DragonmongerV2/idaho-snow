@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, ExtrudeGeometry, Group, Line, LineBasicMaterial, LineMaterial,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, ExtrudeGeometry, Group, LineMaterial,
   LineSegments2, LineSegmentsGeometry, MOUSE, Mesh, OrbitControls, PerspectiveCamera, Scene, ShaderMaterial, Shape,
   TOUCH, Vector2, Vector3, WebGLRenderer,
 } from "./vendor/three.js";
@@ -133,11 +133,11 @@ async function loadModel(id) {
         vec3 n = normalize(vNormal);
         float lit = max(dot(n, sun), 0.0);
         float sky = 0.5 + 0.5 * n.y;
-        vec3 snow = mix(vec3(0.40, 0.37, 0.39), vec3(1.02, 0.99, 0.93), smoothstep(0.05, 0.92, lit)) * (0.72 + 0.28 * sky);
+        vec3 snow = mix(vec3(0.36, 0.30, 0.29), vec3(1.04, 1.0, 0.95), smoothstep(0.05, 0.92, lit)) * (0.72 + 0.28 * sky);
         vec3 woods = snow * vec3(0.75, 0.735, 0.73);
         vec3 day = mix(snow, woods, vTrees);
         float feet = (vPos.y * toMetres + low) * 3.28084;
-        float lines = max(contour(feet, 100.0, 0.5) * 0.22, contour(feet, 500.0, 0.9) * 0.5);
+        float lines = max(contour(feet, 100.0, 0.5) * 0.12, contour(feet, 500.0, 0.8) * 0.26);
         day = mix(day, vec3(0.10, 0.10, 0.12), lines);
         day = mix(day, vec3(0.30, 0.53, 0.55), smoothstep(0.4, 0.6, vWater));
         vec3 dark = day * vec3(0.17, 0.19, 0.25);
@@ -147,7 +147,7 @@ async function loadModel(id) {
       }`,
   })));
 
-  // ---- Plinth: the cut edge, laid in long horizontal courses --------------
+  // ---- Plinth: a smooth bronze edge, with its reflection on the floor ------
   const steps = 420;
   const wall = new Float32Array((steps + 1) * 6), wallIndex = [];
   for (let i = 0; i <= steps; i++) {
@@ -160,36 +160,32 @@ async function loadModel(id) {
   const plinth = new BufferGeometry();
   plinth.setAttribute("position", new BufferAttribute(wall, 3));
   plinth.setIndex(wallIndex);
-  root.add(new Mesh(plinth, new ShaderMaterial({
-    uniforms, side: DoubleSide,
+  const floor = -BASE_M / UNIT * RELIEF;
+  const bronze = reflection => new ShaderMaterial({
+    uniforms, side: DoubleSide, transparent: reflection, depthWrite: !reflection,
     vertexShader: `varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform float night; uniform vec2 radii; uniform vec3 sun; varying vec3 vPos;
       void main() {
         vec3 n = normalize(vec3(vPos.x / (radii.x * radii.x), 0.0, vPos.z / (radii.y * radii.y)));
-        float v = vPos.y / 0.62;
-        float joint = 1.0 - smoothstep(0.0, 0.06 + fwidth(v), abs(fract(v) - 0.5) * -1.0 + 0.5);
-        float side = 0.5 + 0.5 * dot(n, normalize(vec3(sun.x, 0.0, sun.z)));
-        vec3 color = mix(vec3(0.20, 0.105, 0.075), vec3(0.66, 0.43, 0.34), side * side);
-        color = mix(color, vec3(0.12, 0.05, 0.035), joint * 0.6);
-        gl_FragColor = vec4(color * mix(1.0, 0.45, night), 1.0);
+        vec3 key = normalize(vec3(sun.x, 0.0, sun.z));
+        float facing = dot(n, key);
+        float wide = 0.5 + 0.5 * facing;
+        float sheen = pow(max(facing, 0.0), 14.0) + 0.45 * pow(max(dot(n, vec3(-key.z, 0.0, key.x)), 0.0), 30.0);
+        float up = vPos.y - (${floor.toFixed(4)});
+        vec3 color = mix(vec3(0.10, 0.058, 0.043), vec3(0.42, 0.26, 0.19), wide * wide);
+        color += vec3(0.52, 0.41, 0.31) * sheen;
+        color *= 0.62 + 0.38 * smoothstep(0.0, 2.2, up);
+        color *= mix(1.0, 0.45, night);
+        gl_FragColor = vec4(color, ${reflection ? "0.34 * (1.0 - smoothstep(0.0, 1.9, up))" : "1.0"});
       }`,
-  })));
-
-  // Loose red ellipses under the model, like the construction lines of a pencil sketch.
-  const sketch = new Group();
-  for (const [sx, sy, dx, dy, turn, opacity] of [
-    [1.05, 1.06, 0, 0, 0, 0.95], [1.09, 1.05, 0.5, 0.1, 0.012, 0.6], [1.06, 1.11, -0.4, 0.3, -0.016, 0.5],
-    [1.13, 1.09, 0.2, -0.4, 0.024, 0.34], [1.17, 1.15, -0.5, 0.2, -0.02, 0.2],
-  ]) {
-    const points = Array.from({ length: 241 }, (_, i) => {
-      const a = i / 240 * Math.PI * 2;
-      const x = Math.cos(a) * rx / UNIT * sx, z = Math.sin(a) * ry / UNIT * sy;
-      return new Vector3(x * Math.cos(turn) - z * Math.sin(turn) + dx, -BASE_M / UNIT * RELIEF, x * Math.sin(turn) + z * Math.cos(turn) + dy);
-    });
-    sketch.add(new Line(new BufferGeometry().setFromPoints(points), new LineBasicMaterial({ color: LIFT_COLOR, transparent: true, opacity })));
-  }
-  root.add(sketch);
+  });
+  root.add(new Mesh(plinth, bronze(false)));
+  const mirrored = new Mesh(plinth, bronze(true));
+  mirrored.scale.y = -1;
+  mirrored.position.y = 2 * floor;
+  mirrored.renderOrder = -1;
+  root.add(mirrored);
 
   // ---- Buildings ----------------------------------------------------------
   const wood = new ShaderMaterial({
@@ -406,15 +402,37 @@ function start() {
   orbit.addEventListener("start", () => { flight = null; });
 
   const home = new Vector3();
+  const inset = { top: 0, bottom: 0 }; // Parts of the stage covered by the title and the control bar.
   let flight = null;
-  const homeDistance = () => {
-    // Fit the ellipse as seen from this resort's opening angle.
-    const half = Math.tan(camera.fov * Math.PI / 360);
-    const a = VIEW_FROM[model.id] * Math.PI / 180;
-    const across = Math.hypot(model.rx * Math.cos(a), model.ry * Math.sin(a)) / UNIT;
-    const deep = Math.hypot(model.rx * Math.sin(a), model.ry * Math.cos(a)) / UNIT;
-    return Math.max(across * 1.27 / (half * camera.aspect), deep * 0.97 / half);
-  };
+  let homeLength = 0, viewShift = 0;
+  const homeDistance = () => homeLength;
+  // Finds the opening distance and vertical shift that centre the model in the uncovered part of the stage.
+  function fitHome() {
+    const view = new PerspectiveCamera(camera.fov, width / height, camera.near, camera.far);
+    const points = [];
+    for (let i = 0; i < 48; i++) {
+      const a = i / 48 * Math.PI * 2;
+      for (const reach of [1, 0.7, 0.4]) {
+        const x = Math.cos(a) * model.rx * reach, z = Math.sin(a) * model.ry * reach;
+        points.push(new Vector3(x / UNIT, model.ground(x, -z) / UNIT * RELIEF, z / UNIT));
+        if (reach === 1) points.push(new Vector3(x / UNIT, -BASE_M / UNIT * RELIEF, z / UNIT));
+      }
+    }
+    const top = inset.top + 44, bottom = height - inset.bottom - 18; // Leaves room for the summit label.
+    homeLength ||= 60;
+    let low = 0, high = 0;
+    for (let pass = 0; pass < 8; pass++) {
+      view.position.copy(home).add(offsetFor(VIEW_FROM[model.id], POLAR, homeLength));
+      view.lookAt(home);
+      view.updateMatrixWorld();
+      const seen = points.map(p => p.clone().project(view));
+      high = Math.min(...seen.map(p => (1 - p.y) / 2 * height));
+      low = Math.max(...seen.map(p => (1 - p.y) / 2 * height));
+      const across = Math.max(...seen.map(p => Math.abs(p.x)));
+      homeLength *= Math.max(across / 0.92, (low - high) / Math.max(bottom - top, 120));
+    }
+    viewShift = (high + low) / 2 - (top + bottom) / 2;
+  }
   function offsetFor(azimuth, polar, length) {
     const a = azimuth * Math.PI / 180, p = polar * Math.PI / 180;
     return new Vector3(Math.sin(a) * Math.sin(p), Math.cos(p), -Math.cos(a) * Math.sin(p)).multiplyScalar(length);
@@ -497,6 +515,7 @@ function start() {
 
   // ---- Label layout ------------------------------------------------------
   const heroHead = document.querySelector(".hero-head");
+  const controlBar = document.getElementById("map-controls");
   let overlays = [];
   function layoutLabels(now) {
     stage.classList.toggle("is-close", orbit.getDistance() < homeDistance() * 0.85);
@@ -504,7 +523,7 @@ function start() {
     // Keep labels clear of the title and readings laid over the map.
     const taken = overlays.map(el => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }));
     const closeness = homeDistance() / orbit.getDistance();
-    let quota = Math.round((width < 700 ? 5 : 13) * closeness ** 1.7);
+    let quota = Math.round((width < 700 ? 4 : 9) * closeness ** 1.7);
     const order = relayout ? [...model.labels].sort((a, b) => (b.feature === selected) - (a.feature === selected)) : model.labels;
     if (relayout) labelsDue = now + 140;
     for (const l of order) {
@@ -542,10 +561,15 @@ function start() {
     const atHome = !width || Math.abs(orbit.getDistance() - homeDistance()) < 0.5;
     width = stage.clientWidth;
     height = stage.clientHeight;
+    const overlaid = getComputedStyle(heroHead).position === "absolute";
+    overlays = overlaid ? [...heroHead.children, controlBar] : [];
+    inset.top = overlaid ? heroHead.offsetHeight : 0;
+    inset.bottom = overlaid ? height - controlBar.offsetTop : 0;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(width, height, false);
+    fitHome();
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    camera.setViewOffset(width, height, 0, viewShift, width, height);
     orbit.maxDistance = homeDistance() * 1.25;
     resizeLines();
     measure();
@@ -553,7 +577,6 @@ function start() {
       camera.position.copy(home).add(offsetFor(VIEW_FROM[model.id], POLAR, homeDistance()));
       orbit.target.copy(home);
     }
-    overlays = getComputedStyle(heroHead).position === "absolute" ? [...heroHead.children] : [];
     labelsDue = 0;
     wake();
   }
